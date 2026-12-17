@@ -31,9 +31,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake curl dpkg file git g++ libexpat1-dev libpugixml-dev \
+            ccache cmake curl dpkg file git g++ libexpat1-dev libpugixml-dev \
             meson ninja-build patch patchelf pkg-config python3 tar xz-utils
           cmake --version
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-hyprland-arm64-${{ github.sha }}
+          restore-keys: |
+            ccache-hyprland-arm64-
 
       - name: Fetch Termux aarch64 sysroot (no third-party .deb)
         run: |
@@ -112,6 +120,8 @@ jobs:
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
           set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "" FORCE)
           set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "" FORCE)
+          set(CMAKE_C_COMPILER_LAUNCHER ccache CACHE STRING "" FORCE)
+          set(CMAKE_CXX_COMPILER_LAUNCHER ccache CACHE STRING "" FORCE)
           set(PKG_CONFIG_EXECUTABLE "/usr/local/bin/termux-pkg-config" CACHE FILEPATH "" FORCE)
           set(CMAKE_PREFIX_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local/lib/cmake" CACHE STRING "" FORCE)
           add_compile_definitions(__TERMUX__=1)
@@ -281,10 +291,10 @@ jobs:
             -DOPENGL_egl_LIBRARY="${TERMUX_PREFIX}/lib/libEGL.so" \
             -DOPENGL_gles3_LIBRARY="${TERMUX_PREFIX}/lib/libGLESv2.so" \
             -DOPENGL_INCLUDE_DIR="${TERMUX_PREFIX}/include"
-          ninja -C /tmp/build-hyprland Hyprland hyprland_android hyprctl
+          ninja -C /tmp/build-hyprland Hyprland hyprland_android
           install -Dm755 /tmp/build-hyprland/Hyprland "${INSTALL_PREFIX}/bin/Hyprland"
-          install -Dm755 /tmp/build-hyprland/hyprctl/hyprctl "${INSTALL_PREFIX}/bin/hyprctl"
           install -Dm755 /tmp/build-hyprland/libhyprland_android.so "${INSTALL_PREFIX}/lib/libhyprland_android.so"
+          ccache -s || true
 
       - name: Patch RUNPATH, verify ARM64 artifacts, and package tarball
         run: |
@@ -296,8 +306,7 @@ jobs:
           file -L "${INSTALL_PREFIX}/lib/libhypr_android_bridge.so" \
                   "${INSTALL_PREFIX}/lib/libaquamarine.so" \
                   "${INSTALL_PREFIX}/lib/libhyprland_android.so" \
-                  "${INSTALL_PREFIX}/bin/Hyprland" \
-                  "${INSTALL_PREFIX}/bin/hyprctl"
+                  "${INSTALL_PREFIX}/bin/Hyprland"
           nm -D "${INSTALL_PREFIX}/lib/libhyprland_android.so" | grep hyprland_android_main
 
           mkdir -p /tmp/dist

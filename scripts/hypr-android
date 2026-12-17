@@ -1,6 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
+# Launch inside a D-Bus session bus so launch-wayland.sh can start and connect
+# to qs-native-go daemon over DBUS_SESSION_BUS_ADDRESS, and D-Bus exits cleanly
+# when Hyprland terminates.
+if [[ "${1:-}" != "--headless" && -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-launch >/dev/null 2>&1; then
+    exec dbus-launch --exit-with-session "$0" "$@"
+fi
+
 HYPR_PREFIX="${HYPR_PREFIX:-$HOME/.local/hyprland}"
 BRIDGE_LIB="$HYPR_PREFIX/lib/libhypr_android_bridge.so"
 HYPR_TARGET="${HYPR_TARGET:-$HYPR_PREFIX/lib/libhyprland_android.so}"
@@ -19,10 +26,31 @@ if [[ -w "$APK_PATH" ]]; then
     chmod 444 "$APK_PATH" 2>/dev/null || true
 fi
 
+cleanup_daemons() {
+    pkill -x swaybg 2>/dev/null || true
+    pkill -x quickshell 2>/dev/null || true
+    pkill -f "qs-native (media-stream|submenu-watch|sys-diag|wl-workspaces)" 2>/dev/null || true
+    pkill -f "qs-native-go" 2>/dev/null || true
+    pkill -f "dev\.hyprandroid\.bridge\.HyprLauncher" 2>/dev/null || true
+    sleep 0.1
+    pkill -9 -f "dev\.hyprandroid\.bridge\.HyprLauncher" 2>/dev/null || true
+    rm -rf "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/hypr 2>/dev/null || true
+}
+
+HYPR_PID=""
+cleanup_all() {
+    if [[ -n "$HYPR_PID" ]] && kill -0 "$HYPR_PID" 2>/dev/null; then
+        kill "$HYPR_PID" 2>/dev/null || true
+        wait "$HYPR_PID" 2>/dev/null || true
+    fi
+    cleanup_daemons
+}
+trap cleanup_all EXIT INT TERM HUP
+
 export XDG_RUNTIME_DIR="$PREFIX/tmp/h"
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
-rm -rf "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/hypr 2>/dev/null || true
+cleanup_daemons
 
 # Compositor-only Android Native EGL; constructor in Hyprland restores LD_LIBRARY_PATH
 # before main() so child Wayland clients keep Termux Mesa / PanVK.
@@ -36,5 +64,7 @@ if [[ "${1:-}" == "--headless" ]]; then
 fi
 unset DISPLAY WAYLAND_DISPLAY
 
-exec env CLASSPATH="$APK_PATH" /system/bin/app_process / \
-    dev.hyprandroid.bridge.HyprLauncher "$BRIDGE_LIB" "$HYPR_TARGET" "$@"
+env CLASSPATH="$APK_PATH" /system/bin/app_process / \
+    dev.hyprandroid.bridge.HyprLauncher "$BRIDGE_LIB" "$HYPR_TARGET" "$@" &
+HYPR_PID=$!
+wait "$HYPR_PID"

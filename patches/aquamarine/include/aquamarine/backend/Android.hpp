@@ -5,6 +5,7 @@
 #include "../input/Input.hpp"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <cstdint>
 #include <hyprutils/math/Vector2D.hpp>
 #include <hyprutils/memory/SharedPtr.hpp>
 #include <hyprutils/memory/WeakPtr.hpp>
@@ -68,10 +69,12 @@ namespace Aquamarine {
         SP<CAndroidBackend>                                               m_pBackend;
         Hyprutils::Math::Vector2D                                         m_vSize = {2560, 1600};
 
-        ANativeWindow*                                                    m_pNativeWindow = nullptr;
-        EGLDisplay                                                        m_eglDisplay    = EGL_NO_DISPLAY;
-        EGLConfig                                                         m_eglConfig     = nullptr;
-        EGLSurface                                                        m_eglSurface    = EGL_NO_SURFACE;
+        ANativeWindow*                                                    m_pNativeWindow   = nullptr;
+        EGLDisplay                                                        m_eglDisplay      = EGL_NO_DISPLAY;
+        EGLConfig                                                         m_eglConfig       = nullptr;
+        EGLSurface                                                        m_eglSurface      = EGL_NO_SURFACE;
+        bool                                                              m_bFrameScheduled = false;
+        uint64_t                                                          m_uLastCommitNs   = 0;
     };
 
     class CAndroidBackend : public IBackendImplementation {
@@ -102,6 +105,8 @@ namespace Aquamarine {
         SP<CAndroidKeyboard>                                            m_pKeyboard;
         SP<CAndroidTouch>                                               m_pTouch;
         SP<IAllocator>                                                  m_pAllocator;
+
+        void                                                            armFrameTimer(uint64_t delayNs);
 
         int                                                             m_iTimerFD      = -1;
         bool                                                            m_bRunning      = false;

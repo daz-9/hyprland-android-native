@@ -3,11 +3,20 @@
 #include <hypr_android_bridge.h>
 
 #include <sys/timerfd.h>
+#include <time.h>
 #include <unistd.h>
 #include <cstdio>
 #include <drm_fourcc.h>
 
 using namespace Aquamarine;
+
+namespace {
+    uint64_t nowMonotonicNs() {
+        timespec ts{};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
+    }
+}
 
 // --- Input Devices ---
 
@@ -62,6 +71,22 @@ bool CAndroidOutput::pendingIdleFrame() {
 void CAndroidOutput::scheduleFrame(const scheduleFrameReason reason) {
     (void)reason;
     needsFrame = true;
+    if (m_bFrameScheduled || !m_pBackend || m_eglSurface == EGL_NO_SURFACE)
+        return;
+
+    m_bFrameScheduled = true;
+    if (m_pNativeWindow != nullptr) {
+        // Live ANativeWindow uses eglSwapInterval(1) so SurfaceFlinger VSync paces
+        // eglSwapBuffers directly. Wake immediately instead of fighting a free-running timer.
+        m_pBackend->armFrameTimer(1);
+    } else {
+        // Headless pbuffer has no VSync in eglSwapBuffers; pace to ~60 Hz from last commit.
+        constexpr uint64_t kFramePeriodNs = 16666666ULL;
+        const uint64_t     now            = nowMonotonicNs();
+        const uint64_t     elapsed        = (m_uLastCommitNs > 0 && now >= m_uLastCommitNs) ? (now - m_uLastCommitNs) : kFramePeriodNs;
+        const uint64_t     delayNs        = (elapsed < kFramePeriodNs) ? (kFramePeriodNs - elapsed) : 1ULL;
+        m_pBackend->armFrameTimer(delayNs);
+    }
 }
 
 bool CAndroidOutput::attachPbuffer(int32_t width, int32_t height) {
@@ -85,7 +110,7 @@ bool CAndroidOutput::attachPbuffer(int32_t width, int32_t height) {
     if (m_eglSurface == EGL_NO_SURFACE)
         return false;
     fprintf(stderr, "[CAndroidOutput] HEADLESS pbuffer EGLSurface created: %dx%d\n", width, height);
-    needsFrame = true;
+    scheduleFrame(AQ_SCHEDULE_NEW_MONITOR);
     return true;
 }
 
@@ -146,7 +171,7 @@ bool CAndroidOutput::attachNativeWindow(ANativeWindow* window, int32_t width, in
 
     fprintf(stderr, "[CAndroidOutput] ANativeWindow EGLSurface created: %dx%d dpy=%p surf=%p\n",
             width, height, m_eglDisplay, m_eglSurface);
-    needsFrame = true;
+    scheduleFrame(AQ_SCHEDULE_NEW_MONITOR);
     return true;
 }
 
@@ -171,12 +196,15 @@ bool CAndroidOutput::commit() {
     if (m_eglDisplay != EGL_NO_DISPLAY && m_eglSurface != EGL_NO_SURFACE) {
         eglSwapBuffers(m_eglDisplay, m_eglSurface);
     }
+    m_uLastCommitNs = nowMonotonicNs();
 
     if (m_pBackend) {
         m_pBackend->dispatchEvents();
     }
 
-    needsFrame = false;
+    // Clear before emitting commit/present so listeners can schedule the next frame cleanly.
+    needsFrame        = false;
+    m_bFrameScheduled = false;
     events.commit.emit();
     events.present.emit(IOutput::SPresentEvent{.presented = true});
     return true;
@@ -223,6 +251,10 @@ bool CAndroidBackend::start() {
     m_pKeyboard  = Hyprutils::Memory::makeShared<CAndroidKeyboard>(selfRef);
     m_pTouch     = Hyprutils::Memory::makeShared<CAndroidTouch>(selfRef);
 
+    if (m_iTimerFD < 0) {
+        m_iTimerFD = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+    }
+
     if (!createOutput("ANDROID-1")) {
         if (win)
             hypr_bridge_release_window(win);
@@ -235,6 +267,17 @@ bool CAndroidBackend::start() {
 
     m_bRunning = true;
     return true;
+}
+
+void CAndroidBackend::armFrameTimer(uint64_t delayNs) {
+    if (m_iTimerFD < 0)
+        return;
+    if (delayNs == 0)
+        delayNs = 1;
+    itimerspec ts{};
+    ts.it_value.tv_sec  = static_cast<time_t>(delayNs / 1000000000ULL);
+    ts.it_value.tv_nsec = static_cast<long>(delayNs % 1000000000ULL);
+    timerfd_settime(m_iTimerFD, 0, &ts, nullptr);
 }
 
 std::vector<SP<SPollFD>> CAndroidBackend::pollFDs() {
@@ -250,12 +293,6 @@ std::vector<SP<SPollFD>> CAndroidBackend::pollFDs() {
 
     if (m_iTimerFD < 0) {
         m_iTimerFD = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
-        if (m_iTimerFD >= 0) {
-            itimerspec ts{};
-            ts.it_interval.tv_nsec = 16666666; // 60 Hz pacing
-            ts.it_value.tv_nsec    = 16666666;
-            timerfd_settime(m_iTimerFD, 0, &ts, nullptr);
-        }
     }
 
     if (m_iTimerFD >= 0) {
@@ -265,12 +302,20 @@ std::vector<SP<SPollFD>> CAndroidBackend::pollFDs() {
             uint64_t exp = 0;
             if (read(m_iTimerFD, &exp, sizeof(exp)) > 0) {
                 dispatchEvents();
-                if (!m_vOutputs.empty() && m_vOutputs[0]->m_eglSurface != EGL_NO_SURFACE) {
-                    m_vOutputs[0]->events.frame.emit();
+                if (!m_vOutputs.empty()) {
+                    auto& out = m_vOutputs[0];
+                    out->m_bFrameScheduled = false;
+                    if (out->m_eglSurface != EGL_NO_SURFACE && out->needsFrame) {
+                        out->events.frame.emit();
+                    }
                 }
             }
         };
         fds.emplace_back(timerPoll);
+
+        if (!m_vOutputs.empty() && m_vOutputs[0]->needsFrame && !m_vOutputs[0]->m_bFrameScheduled) {
+            m_vOutputs[0]->scheduleFrame(IOutput::AQ_SCHEDULE_NEW_MONITOR);
+        }
     }
 
     return fds;

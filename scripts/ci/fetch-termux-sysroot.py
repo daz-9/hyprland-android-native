@@ -89,7 +89,6 @@ SKIP_PACKAGES = {
     "gawk",
     "grep",
     "gzip",
-    "ncurses",
     "python",
     "perl",
     "sed",

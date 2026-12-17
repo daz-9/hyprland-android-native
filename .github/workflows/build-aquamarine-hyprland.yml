@@ -277,6 +277,7 @@ jobs:
             -DBUILD_TESTING=OFF \
             -DNO_SYSTEMD=ON \
             -DNO_XWAYLAND=ON \
+            -DNO_HYPRPM=ON \
             -DOpenGL_GL_PREFERENCE=GLVND \
             -DOPENGL_egl_LIBRARY="${TERMUX_PREFIX}/lib/libEGL.so" \
             -DOPENGL_gles3_LIBRARY="${TERMUX_PREFIX}/lib/libGLESv2.so" \

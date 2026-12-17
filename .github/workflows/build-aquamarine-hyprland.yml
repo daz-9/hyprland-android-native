@@ -72,6 +72,16 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=/usr/local
           ninja -C /tmp/host-tools/hws-build
           sudo ninja -C /tmp/host-tools/hws-build install
+          sudo mkdir -p /usr/local/lib/cmake/hyprwayland-scanner
+          sudo tee /usr/local/lib/cmake/hyprwayland-scanner/hyprwayland-scanner-config.cmake >/dev/null <<'EOF'
+          set(HYPRWAYLAND_SCANNER_EXECUTABLE "/usr/local/bin/hyprwayland-scanner")
+          set(hyprwayland-scanner_FOUND TRUE)
+          EOF
+          sudo tee /usr/local/lib/cmake/hyprwayland-scanner/hyprwayland-scanner-config-version.cmake >/dev/null <<'EOF'
+          set(PACKAGE_VERSION "0.4.6")
+          set(PACKAGE_VERSION_COMPATIBLE TRUE)
+          set(PACKAGE_VERSION_EXACT TRUE)
+          EOF
           /usr/local/bin/wayland-scanner --version
           /usr/local/bin/hyprwayland-scanner --version
 

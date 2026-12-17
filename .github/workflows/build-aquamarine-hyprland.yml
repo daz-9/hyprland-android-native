@@ -246,6 +246,30 @@ jobs:
 
       - name: Build hyprtoolkit and hyprtoolkit-lua
         run: |
+          # Android Mali/Adreno GLES 3.2 drivers do not support desktop GL_ARB_shading_language_include.
+          # Inline #include "*.glsl" directives and strip the ARB extension before embedding shaders.
+          python3 - <<'PY'
+          import os, re
+          glsl_dir = "/tmp/hyprland-termux/hyprtoolkit/src/renderer/gl/shaders/glsl"
+          def expand(text, depth=0):
+              if depth > 5: return text
+              out = []
+              for line in text.splitlines():
+                  if "GL_ARB_shading_language_include" in line:
+                      continue
+                  m = re.match(r'^\s*#include\s+"([^"]+)"', line)
+                  if m:
+                      inc = os.path.join(glsl_dir, m.group(1))
+                      if os.path.isfile(inc):
+                          out.append(expand(open(inc).read(), depth + 1))
+                          continue
+                  out.append(line)
+              return "\n".join(out) + "\n"
+          for fn in os.listdir(glsl_dir):
+              if fn.endswith((".frag", ".vert")):
+                  p = os.path.join(glsl_dir, fn)
+                  open(p, "w").write(expand(open(p).read()))
+          PY
           HWS_DIR="/usr/local/lib/cmake/hyprwayland-scanner"
           cmake -S /tmp/hyprland-termux/hyprtoolkit -B /tmp/build-hyprtoolkit -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \

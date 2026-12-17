@@ -212,6 +212,12 @@ jobs:
           ninja -C /tmp/build-muparser
           ninja -C /tmp/build-muparser install
 
+          # 9. hyprwire (needed by hyprctl + Hyprland IPC)
+          git clone --depth 1 https://github.com/hyprwm/hyprwire.git /tmp/src-hyprwire
+          cmake -S /tmp/src-hyprwire -B /tmp/build-hyprwire "${COMMON_CMAKE[@]}"
+          ninja -C /tmp/build-hyprwire
+          ninja -C /tmp/build-hyprwire install
+
       - name: Apply patches to aquamarine and Hyprland
         run: |
           bash scripts/apply-patches.sh /tmp/hyprland-termux

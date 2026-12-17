@@ -118,6 +118,8 @@ jobs:
           cmake -S /tmp/src-hyprwire -B /tmp/build-hyprwire "${COMMON_CMAKE[@]}"
           ninja -C /tmp/build-hyprwire install
 
+          sed -i 's/^set(READLINE readline)/find_package(PkgConfig REQUIRED)\nset(CMAKE_CXX_STANDARD 23)\nset(READLINE readline)/' \
+            /tmp/hyprland-termux/Hyprland/hyprctl/CMakeLists.txt
           cmake -S /tmp/hyprland-termux/Hyprland/hyprctl -B /tmp/build-hyprctl "${COMMON_CMAKE[@]}"
           ninja -C /tmp/build-hyprctl
           install -Dm755 /tmp/build-hyprctl/hyprctl /tmp/dist/hyprctl

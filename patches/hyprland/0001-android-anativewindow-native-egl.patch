@@ -98,7 +98,7 @@ index 1111111..2222222 100644
  #include "../desktop/view/window/WindowPresentation.hpp"
  #include "Renderer.hpp"
  #include "SceneResources.hpp"
-@@ -91,9 +93,12 @@ CBox Render::GL::resolveBorderGradientUV(const CBox& borderBox, const Vector2D&
+@@ -91,8 +93,10 @@ CBox Render::GL::resolveBorderGradientUV(const CBox& borderBox, const Vector2D&
  static inline void loadGLProc(void* pProc, const char* name) {
      void* proc = rc<void*>(eglGetProcAddress(name));
      if (proc == nullptr) {

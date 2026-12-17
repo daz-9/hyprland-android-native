@@ -222,13 +222,14 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
+            -DBUILD_TESTING=OFF \
             -Dhyprwayland-scanner_DIR="${HWS_DIR}" \
             -DOpenGL_GL_PREFERENCE=GLVND \
             -DOPENGL_egl_LIBRARY="${TERMUX_PREFIX}/lib/libEGL.so" \
             -DOPENGL_gles3_LIBRARY="${TERMUX_PREFIX}/lib/libGLESv2.so" \
             -DOPENGL_INCLUDE_DIR="${TERMUX_PREFIX}/include"
-          ninja -C /tmp/build-aquamarine
-          ninja -C /tmp/build-aquamarine install
+          ninja -C /tmp/build-aquamarine aquamarine
+          cmake --install /tmp/build-aquamarine
           file "${INSTALL_PREFIX}/lib/libaquamarine.so"*
 
       - name: Build hyprtoolkit and hyprtoolkit-lua

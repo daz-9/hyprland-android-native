@@ -1,0 +1,130 @@
+name: Build hyprctl (Termux ARM64)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-hyprctl.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-hyprctl:
+    name: Cross-Compile hyprctl (Termux aarch64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HYPRLAND_TERMUX_REPO: "https://github.com/xlients112/hyprland-termux.git"
+      TERMUX_PREFIX: "/data/data/com.termux/files/usr"
+      INSTALL_PREFIX: "/data/data/com.termux/files/home/.local/hyprland"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake curl dpkg file git g++ libpugixml-dev \
+            ninja-build patchelf pkg-config python3 tar xz-utils
+
+      - name: Fetch Termux aarch64 sysroot
+        run: |
+          sudo mkdir -p "${TERMUX_PREFIX}" "${INSTALL_PREFIX}/lib/pkgconfig" "${INSTALL_PREFIX}/include" "${INSTALL_PREFIX}/bin"
+          sudo python3 scripts/ci/fetch-termux-sysroot.py /
+          sudo chown -R "$(id -u):$(id -g)" /data
+          printf 'INPUT(-lc)\n' > "${TERMUX_PREFIX}/lib/librt.so"
+          printf 'INPUT(-lc)\n' > "${TERMUX_PREFIX}/lib/libpthread.so"
+
+      - name: Build host hyprwire-scanner
+        run: |
+          git clone --depth 1 https://github.com/hyprwm/hyprwire.git /tmp/src-hyprwire
+          VER="$(tr -d '[:space:]' < /tmp/src-hyprwire/VERSION)"
+          g++ -std=c++23 -O2 -DSCANNER_VERSION="\"${VER}\"" \
+            /tmp/src-hyprwire/scanner/main.cpp \
+            $(pkg-config --cflags --libs pugixml) \
+            -o /tmp/hyprwire-scanner
+          sudo install -Dm755 /tmp/hyprwire-scanner /usr/local/bin/hyprwire-scanner
+          /usr/local/bin/hyprwire-scanner --version || true
+
+      - name: Prepare Android NDK CMake toolchain
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR="$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n1)"
+          fi
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          sudo tee /usr/local/bin/termux-pkg-config >/dev/null <<EOF
+          #!/bin/sh
+          export PKG_CONFIG_PATH=""
+          export PKG_CONFIG_LIBDIR="${INSTALL_PREFIX}/lib/pkgconfig:${INSTALL_PREFIX}/share/pkgconfig:${TERMUX_PREFIX}/lib/pkgconfig:${TERMUX_PREFIX}/share/pkgconfig"
+          exec /usr/bin/pkg-config "\$@"
+          EOF
+          sudo chmod 0755 /usr/local/bin/termux-pkg-config
+
+          cat > /tmp/termux-ndk.cmake <<EOF
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER "${TOOLCHAIN}/aarch64-linux-android29-clang")
+          set(CMAKE_CXX_COMPILER "${TOOLCHAIN}/aarch64-linux-android29-clang++")
+          set(CMAKE_AR "${TOOLCHAIN}/llvm-ar" CACHE FILEPATH "" FORCE)
+          set(CMAKE_RANLIB "${TOOLCHAIN}/llvm-ranlib" CACHE FILEPATH "" FORCE)
+          set(CMAKE_STRIP "${TOOLCHAIN}/llvm-strip" CACHE FILEPATH "" FORCE)
+          set(CMAKE_FIND_ROOT_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local")
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+          set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "" FORCE)
+          set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "" FORCE)
+          set(PKG_CONFIG_EXECUTABLE "/usr/local/bin/termux-pkg-config" CACHE FILEPATH "" FORCE)
+          set(CMAKE_PREFIX_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local/lib/cmake" CACHE STRING "" FORCE)
+          add_compile_definitions(__TERMUX__=1)
+          include_directories(SYSTEM "${INSTALL_PREFIX}/include" "${TERMUX_PREFIX}/include")
+          link_directories("${INSTALL_PREFIX}/lib" "${TERMUX_PREFIX}/lib")
+          add_link_options(
+            "-L${INSTALL_PREFIX}/lib"
+            "-L${TERMUX_PREFIX}/lib"
+            "-Wl,-rpath-link,${INSTALL_PREFIX}/lib"
+            "-Wl,-rpath-link,${TERMUX_PREFIX}/lib"
+            "-Wl,-rpath,${INSTALL_PREFIX}/lib:${TERMUX_PREFIX}/lib"
+          )
+          EOF
+
+      - name: Build hyprctl deps and hyprctl
+        run: |
+          git clone --depth 1 "${HYPRLAND_TERMUX_REPO}" /tmp/hyprland-termux
+          COMMON_CMAKE=(
+            -G Ninja
+            -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
+            -DBUILD_TESTING=OFF
+          )
+
+          cmake -S /tmp/hyprland-termux/hyprutils -B /tmp/build-hyprutils "${COMMON_CMAKE[@]}"
+          ninja -C /tmp/build-hyprutils install
+
+          git clone --depth 1 --branch v1.15 https://github.com/zeux/pugixml.git /tmp/src-pugixml
+          cmake -S /tmp/src-pugixml -B /tmp/build-pugixml "${COMMON_CMAKE[@]}" -DBUILD_SHARED_LIBS=ON
+          ninja -C /tmp/build-pugixml install
+
+          cmake -S /tmp/hyprland-termux/re2 -B /tmp/build-re2 "${COMMON_CMAKE[@]}" -DRE2_BUILD_TESTING=OFF
+          ninja -C /tmp/build-re2 install
+
+          cmake -S /tmp/src-hyprwire -B /tmp/build-hyprwire "${COMMON_CMAKE[@]}"
+          ninja -C /tmp/build-hyprwire install
+
+          cmake -S /tmp/hyprland-termux/Hyprland/hyprctl -B /tmp/build-hyprctl "${COMMON_CMAKE[@]}"
+          ninja -C /tmp/build-hyprctl
+          install -Dm755 /tmp/build-hyprctl/hyprctl /tmp/dist/hyprctl
+          patchelf --set-rpath "${INSTALL_PREFIX}/lib:${TERMUX_PREFIX}/lib" /tmp/dist/hyprctl
+          file /tmp/dist/hyprctl
+
+      - name: Upload hyprctl artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyprctl-aarch64
+          path: /tmp/dist/hyprctl

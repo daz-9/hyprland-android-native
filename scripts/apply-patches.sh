@@ -15,12 +15,22 @@ cp "$REPO_ROOT/patches/aquamarine/include/aquamarine/backend/Android.hpp" \
 cp "$REPO_ROOT/patches/aquamarine/src/backend/Android.cpp" \
    "$UPSTREAM_DIR/aquamarine/src/backend/Android.cpp"
 
+apply_patch() {
+    local dir="$1"
+    local patch_file="$2"
+    if patch -d "$dir" -p1 -R --dry-run -s < "$patch_file" >/dev/null 2>&1; then
+        echo "  (already applied: $(basename "$patch_file"))"
+    else
+        patch -d "$dir" -p1 --forward --batch < "$patch_file"
+    fi
+}
+
 echo "[2/3] Patching Aquamarine..."
-patch -d "$UPSTREAM_DIR/aquamarine" -p1 --forward < \
-   "$REPO_ROOT/patches/aquamarine/0001-add-android-anativewindow-backend.patch" || true
+apply_patch "$UPSTREAM_DIR/aquamarine" \
+   "$REPO_ROOT/patches/aquamarine/0001-add-android-anativewindow-backend.patch"
 
 echo "[3/3] Patching Hyprland..."
-patch -d "$UPSTREAM_DIR/Hyprland" -p1 --forward < \
-   "$REPO_ROOT/patches/hyprland/0001-android-anativewindow-native-egl.patch" || true
+apply_patch "$UPSTREAM_DIR/Hyprland" \
+   "$REPO_ROOT/patches/hyprland/0001-android-anativewindow-native-egl.patch"
 
 echo "Patches applied cleanly to $UPSTREAM_DIR."

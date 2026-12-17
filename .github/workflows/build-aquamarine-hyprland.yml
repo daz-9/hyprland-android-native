@@ -246,9 +246,11 @@ jobs:
 
       - name: Build hyprtoolkit and hyprtoolkit-lua
         run: |
-          # Android Mali/Adreno GLES 3.2 drivers do not support desktop GL_ARB_shading_language_include.
-          # hyprtoolkit already expands #include in processShaderIncludes(); just strip the ARB extension line.
+          # Android Mali/Adreno GLES 3.2 drivers do not support desktop GL_ARB_shading_language_include,
+          # and reject a leading newline before #version 300 es (P0005).
+          # hyprtoolkit already expands #include in processShaderIncludes(); strip the ARB line and leading newlines.
           sed -i '/GL_ARB_shading_language_include/d' /tmp/hyprland-termux/hyprtoolkit/src/renderer/gl/shaders/glsl/*.frag
+          sed -i 's/auto shaderSource = src.c_str();/while (!src.empty() \&\& (src[0] == '\''\\n'\'' || src[0] == '\''\\r'\'')) src.erase(src.begin()); auto shaderSource = src.c_str();/' /tmp/hyprland-termux/hyprtoolkit/src/renderer/gl/OpenGL.cpp
           HWS_DIR="/usr/local/lib/cmake/hyprwayland-scanner"
           cmake -S /tmp/hyprland-termux/hyprtoolkit -B /tmp/build-hyprtoolkit -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \

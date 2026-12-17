@@ -181,6 +181,14 @@ jobs:
           git clone --depth 1 --branch v3.4.0 https://github.com/marzer/tomlplusplus.git /tmp/src-tomlpp
           cmake -S /tmp/src-tomlpp -B /tmp/build-tomlpp "${COMMON_CMAKE[@]}" -DBUILD_TESTS=OFF
           ninja -C /tmp/build-tomlpp install
+          cat > "${TERMUX_PREFIX}/lib/pkgconfig/tomlplusplus.pc" <<EOF
+          prefix=${TERMUX_PREFIX}
+          includedir=\${prefix}/include
+          Name: tomlplusplus
+          Description: Header-only TOML config file parser and serializer for C++17
+          Version: 3.4.0
+          Cflags: -I\${includedir}
+          EOF
 
           # 6. hyprcursor
           git clone --depth 1 https://github.com/hyprwm/hyprcursor.git /tmp/src-hyprcursor

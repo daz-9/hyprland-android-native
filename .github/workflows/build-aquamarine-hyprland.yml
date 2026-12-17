@@ -18,6 +18,7 @@ jobs:
   build-native:
     name: Cross-Compile Bridge + Aquamarine + Hyprland (Termux aarch64)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       HYPRLAND_TERMUX_REPO: "https://github.com/xlients112/hyprland-termux.git"
       HYPRLAND_TERMUX_DEB: "https://github.com/xlients112/hyprland-termux/releases/download/v0.57.0/hyprland-termux_0.57.0_aarch64.deb"

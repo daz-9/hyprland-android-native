@@ -91,8 +91,9 @@ jobs:
           if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
             NDK_DIR="$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n1)"
           fi
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
           echo "Using NDK: $NDK_DIR"
-          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++" --version
+          "$TOOLCHAIN/aarch64-linux-android29-clang++" --version
 
           sudo tee /usr/local/bin/termux-pkg-config >/dev/null <<EOF
           #!/bin/sh
@@ -103,11 +104,17 @@ jobs:
           sudo chmod 0755 /usr/local/bin/termux-pkg-config
 
           cat > /tmp/termux-ndk.cmake <<EOF
-          include("${NDK_DIR}/build/cmake/android.toolchain.cmake")
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER "${TOOLCHAIN}/aarch64-linux-android29-clang")
+          set(CMAKE_CXX_COMPILER "${TOOLCHAIN}/aarch64-linux-android29-clang++")
+          set(CMAKE_AR "${TOOLCHAIN}/llvm-ar" CACHE FILEPATH "" FORCE)
+          set(CMAKE_RANLIB "${TOOLCHAIN}/llvm-ranlib" CACHE FILEPATH "" FORCE)
+          set(CMAKE_STRIP "${TOOLCHAIN}/llvm-strip" CACHE FILEPATH "" FORCE)
           set(CMAKE_FIND_ROOT_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local")
-          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM BOTH)
-          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY BOTH)
-          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
           set(PKG_CONFIG_EXECUTABLE "/usr/local/bin/termux-pkg-config" CACHE FILEPATH "" FORCE)
           set(CMAKE_PREFIX_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local/lib/cmake" CACHE STRING "" FORCE)

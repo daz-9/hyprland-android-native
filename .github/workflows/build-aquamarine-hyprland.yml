@@ -270,6 +270,7 @@ jobs:
             -DANDROID_PLATFORM=android-29 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -Dhyprwayland-scanner_DIR="${HWS_DIR}" \
             -DBUILD_TESTING=OFF \
             -DNO_SYSTEMD=ON \

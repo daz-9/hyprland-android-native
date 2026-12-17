@@ -266,6 +266,9 @@ jobs:
 
       - name: Build patched Hyprland + libhyprland_android.so
         run: |
+          if [ ! -d /tmp/hyprland-termux/Hyprland/subprojects/udis86 ]; then
+            git clone --depth 1 https://github.com/canihavesomecoffee/udis86.git /tmp/hyprland-termux/Hyprland/subprojects/udis86
+          fi
           HWS_DIR="$(dirname "$(find /usr/local -iname '*hyprwayland-scanner*config*.cmake' | head -n1)")"
           cmake -S /tmp/hyprland-termux/Hyprland -B /tmp/build-hyprland -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \

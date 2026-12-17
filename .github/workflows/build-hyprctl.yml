@@ -42,6 +42,7 @@ jobs:
           git clone --depth 1 https://github.com/hyprwm/hyprwire.git /tmp/src-hyprwire
           VER="$(tr -d '[:space:]' < /tmp/src-hyprwire/VERSION)"
           g++ -std=c++23 -O2 -DSCANNER_VERSION="\"${VER}\"" \
+            -I/tmp/src-hyprwire/include \
             /tmp/src-hyprwire/scanner/main.cpp \
             $(pkg-config --cflags --libs pugixml) \
             -o /tmp/hyprwire-scanner

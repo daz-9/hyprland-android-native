@@ -89,15 +89,29 @@ diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
 index 1111111..2222222 100644
 --- a/src/render/OpenGL.cpp
 +++ b/src/render/OpenGL.cpp
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,8 @@
  #include <pango/pangocairo.h>
  #include "OpenGL.hpp"
  #include <aquamarine/backend/X11.hpp>
 +#include <aquamarine/backend/Android.hpp>
++#include <dlfcn.h>
  #include "../desktop/view/window/WindowPresentation.hpp"
  #include "Renderer.hpp"
  #include "SceneResources.hpp"
-@@ -184,6 +185,19 @@ static Aquamarine::SP<Aquamarine::CX11Output> getX11Output() {
+@@ -91,9 +93,12 @@ CBox Render::GL::resolveBorderGradientUV(const CBox& borderBox, const Vector2D&
+ static inline void loadGLProc(void* pProc, const char* name) {
+     void* proc = rc<void*>(eglGetProcAddress(name));
+     if (proc == nullptr) {
+-        LOG(Log::CRIT, "[Tracy GPU Profiling] eglGetProcAddress({}) failed", name);
+-        abort();
++        proc = dlsym(RTLD_DEFAULT, name);
++    }
++    if (proc == nullptr) {
++        LOG(Log::WARN, "[OpenGL] eglGetProcAddress({}) failed (non-fatal on Android)", name);
+     }
+     *sc<void**>(pProc) = proc;
+ }
+@@ -184,6 +189,19 @@ static Aquamarine::SP<Aquamarine::CX11Output> getX11Output() {
      return nullptr;
  }
  

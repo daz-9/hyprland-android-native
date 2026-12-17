@@ -61,6 +61,7 @@ namespace Aquamarine {
         virtual bool                                                      pendingPageFlip() override;
         virtual bool                                                      pendingIdleFrame() override;
 
+        bool                                                              attachPbuffer(int32_t width, int32_t height);
         bool                                                              attachNativeWindow(ANativeWindow* window, int32_t width, int32_t height);
         void                                                              detachNativeWindow();
 

@@ -64,6 +64,31 @@ void CAndroidOutput::scheduleFrame(const scheduleFrameReason reason) {
     needsFrame = true;
 }
 
+bool CAndroidOutput::attachPbuffer(int32_t width, int32_t height) {
+    // Headless test mode: render into an offscreen pbuffer, no Activity / no screen takeover.
+    m_vSize = {static_cast<double>(width), static_cast<double>(height)};
+    if (!modes.empty()) {
+        modes[0]->pixelSize = m_vSize;
+        state->setMode(modes[0]);
+    }
+    m_eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (m_eglDisplay == EGL_NO_DISPLAY || !eglInitialize(m_eglDisplay, nullptr, nullptr)) {
+        fprintf(stderr, "[CAndroidOutput] headless eglInitialize failed: 0x%x\n", eglGetError());
+        return false;
+    }
+    const EGLint cfgAttribs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+    EGLint       numCfg       = 0;
+    if (!eglChooseConfig(m_eglDisplay, cfgAttribs, &m_eglConfig, 1, &numCfg) || numCfg == 0)
+        return false;
+    const EGLint pbAttribs[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
+    m_eglSurface             = eglCreatePbufferSurface(m_eglDisplay, m_eglConfig, pbAttribs);
+    if (m_eglSurface == EGL_NO_SURFACE)
+        return false;
+    fprintf(stderr, "[CAndroidOutput] HEADLESS pbuffer EGLSurface created: %dx%d\n", width, height);
+    needsFrame = true;
+    return true;
+}
+
 bool CAndroidOutput::attachNativeWindow(ANativeWindow* window, int32_t width, int32_t height) {
     detachNativeWindow();
     if (!window)
@@ -180,8 +205,14 @@ eBackendType CAndroidBackend::type() {
 bool CAndroidBackend::start() {
     int32_t        w   = 0;
     int32_t        h   = 0;
-    ANativeWindow* win = hypr_bridge_wait_for_window(10000, &w, &h);
-    if (!win) {
+    const bool     headless = getenv("HYPR_ANDROID_HEADLESS") != nullptr;
+    ANativeWindow* win = nullptr;
+    if (headless) {
+        w = getenv("HYPR_ANDROID_WIDTH") ? atoi(getenv("HYPR_ANDROID_WIDTH")) : 2560;
+        h = getenv("HYPR_ANDROID_HEIGHT") ? atoi(getenv("HYPR_ANDROID_HEIGHT")) : 1600;
+    } else
+        win = hypr_bridge_wait_for_window(10000, &w, &h);
+    if (!win && !headless) {
         fprintf(stderr, "[CAndroidBackend] Timed out waiting for ANativeWindow from HyprBridgeActivity\n");
         return false;
     }
@@ -193,11 +224,12 @@ bool CAndroidBackend::start() {
     m_pTouch     = Hyprutils::Memory::makeShared<CAndroidTouch>(selfRef);
 
     if (!createOutput("ANDROID-1")) {
-        hypr_bridge_release_window(win);
+        if (win)
+            hypr_bridge_release_window(win);
         return false;
     }
 
-    if (!m_vOutputs[0]->attachNativeWindow(win, w, h)) {
+    if (headless ? !m_vOutputs[0]->attachPbuffer(w, h) : !m_vOutputs[0]->attachNativeWindow(win, w, h)) {
         return false;
     }
 

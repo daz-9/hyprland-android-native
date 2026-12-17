@@ -100,7 +100,8 @@ public final class HyprLauncher {
         };
 
         try {
-            launchBridgeActivity(stub);
+            if (System.getenv("HYPR_ANDROID_HEADLESS") == null)
+                launchBridgeActivity(stub);
         } catch (Throwable t) {
             System.err.println("[HyprLauncher] Failed to launch HyprBridgeActivity: " + t);
             t.printStackTrace();

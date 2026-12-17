@@ -29,6 +29,11 @@ rm -rf "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/hypr 2>/dev/null || true
 export HYPR_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-__UNSET__}"
 export LD_LIBRARY_PATH="$HOME/.local/lib/android-egl:$HYPR_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export HYPR_ANDROID_BRIDGE=1
+# --headless: offscreen pbuffer output, no Activity, never touches the screen (for testing / hyprctl / profiling).
+if [[ "${1:-}" == "--headless" ]]; then
+    shift
+    export HYPR_ANDROID_HEADLESS=1
+fi
 unset DISPLAY WAYLAND_DISPLAY
 
 exec env CLASSPATH="$APK_PATH" /system/bin/app_process / \

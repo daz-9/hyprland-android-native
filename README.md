@@ -46,3 +46,10 @@ Android SurfaceFlinger (Zero-Copy Direct Presentation)
    ```bash
    ./scripts/hypr-android
    ```
+
+## Testing without taking over the screen
+
+- `shader-check` (`tools/shader-check.cpp`): headless pbuffer GLES context on the vendor EGL; compiles `.vert/.frag`
+  files (expanding `#include`) and prints driver logs. `LD_LIBRARY_PATH=/system/lib64 shader-check -I <dir> *.frag`
+- `hypr-android --headless`: Hyprland renders into an offscreen pbuffer (`HYPR_ANDROID_WIDTH/HEIGHT`, default 2560x1600);
+  no bridge Activity is launched, so `hyprctl`, config reloads and Wayland clients can be tested invisibly.

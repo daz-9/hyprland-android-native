@@ -111,6 +111,7 @@ jobs:
           set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
           set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "" FORCE)
+          set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "" FORCE)
           set(PKG_CONFIG_EXECUTABLE "/usr/local/bin/termux-pkg-config" CACHE FILEPATH "" FORCE)
           set(CMAKE_PREFIX_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local/lib/cmake" CACHE STRING "" FORCE)
           add_compile_definitions(__TERMUX__=1)
@@ -280,21 +281,23 @@ jobs:
             -DOPENGL_egl_LIBRARY="${TERMUX_PREFIX}/lib/libEGL.so" \
             -DOPENGL_gles3_LIBRARY="${TERMUX_PREFIX}/lib/libGLESv2.so" \
             -DOPENGL_INCLUDE_DIR="${TERMUX_PREFIX}/include"
-          ninja -C /tmp/build-hyprland Hyprland hyprland_android
+          ninja -C /tmp/build-hyprland Hyprland hyprland_android hyprctl
           install -Dm755 /tmp/build-hyprland/Hyprland "${INSTALL_PREFIX}/bin/Hyprland"
+          install -Dm755 /tmp/build-hyprland/hyprctl/hyprctl "${INSTALL_PREFIX}/bin/hyprctl"
           install -Dm755 /tmp/build-hyprland/libhyprland_android.so "${INSTALL_PREFIX}/lib/libhyprland_android.so"
 
       - name: Patch RUNPATH, verify ARM64 artifacts, and package tarball
         run: |
           RPATH="${INSTALL_PREFIX}/lib:${TERMUX_PREFIX}/lib"
-          for f in "${INSTALL_PREFIX}/lib/"*.so* "${INSTALL_PREFIX}/bin/Hyprland"; do
+          for f in "${INSTALL_PREFIX}/lib/"*.so* "${INSTALL_PREFIX}/bin/"*; do
             [ -f "$f" ] && [ ! -L "$f" ] || continue
             patchelf --set-rpath "$RPATH" "$f" || true
           done
-          file "${INSTALL_PREFIX}/lib/libhypr_android_bridge.so" \
-               "${INSTALL_PREFIX}/lib/libaquamarine.so" \
-               "${INSTALL_PREFIX}/lib/libhyprland_android.so" \
-               "${INSTALL_PREFIX}/bin/Hyprland"
+          file -L "${INSTALL_PREFIX}/lib/libhypr_android_bridge.so" \
+                  "${INSTALL_PREFIX}/lib/libaquamarine.so" \
+                  "${INSTALL_PREFIX}/lib/libhyprland_android.so" \
+                  "${INSTALL_PREFIX}/bin/Hyprland" \
+                  "${INSTALL_PREFIX}/bin/hyprctl"
           nm -D "${INSTALL_PREFIX}/lib/libhyprland_android.so" | grep hyprland_android_main
 
           mkdir -p /tmp/dist

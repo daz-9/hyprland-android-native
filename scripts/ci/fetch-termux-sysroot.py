@@ -22,6 +22,8 @@ REPO_SPECS = [
 ]
 
 ROOT_PACKAGES = [
+    "abseil-cpp",
+    "file",
     "gdk-pixbuf",
     "glib",
     "libandroid-glob",
@@ -36,10 +38,15 @@ ROOT_PACKAGES = [
     "libexpat",
     "libglvnd",
     "libglvnd-dev",
+    "libjpeg-turbo",
+    "libjxl",
     "libpixman",
+    "libpng",
+    "librsvg",
     "libuuid",
     "libwayland",
     "libwayland-protocols",
+    "libwebp",
     "libx11",
     "libxcb",
     "libxcursor",
@@ -48,6 +55,7 @@ ROOT_PACKAGES = [
     "libxkbcommon",
     "libxrandr",
     "libxshmfence",
+    "libzip",
     "littlecms",
     "lua55",
     "mesa",

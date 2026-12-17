@@ -4,11 +4,19 @@ set -euo pipefail
 HYPR_PREFIX="${HYPR_PREFIX:-$HOME/.local/hyprland}"
 BRIDGE_LIB="$HYPR_PREFIX/lib/libhypr_android_bridge.so"
 HYPR_TARGET="${HYPR_TARGET:-$HYPR_PREFIX/lib/libhyprland_android.so}"
-APK_PATH="${HYPR_BRIDGE_APK:-$(pm path dev.hyprandroid.bridge 2>/dev/null | head -n1 | cut -d: -f2)}"
+APK_PATH="${HYPR_BRIDGE_APK:-$HYPR_PREFIX/share/hyprland-android-bridge.apk}"
+if [[ ! -f "$APK_PATH" ]]; then
+    APK_PATH="$(rish -c 'pm path dev.hyprandroid.bridge' 2>/dev/null | head -n1 | tr -d '\r' | cut -d: -f2)"
+fi
 
 if [[ -z "$APK_PATH" || ! -f "$APK_PATH" ]]; then
     echo "Error: dev.hyprandroid.bridge APK not installed (or set HYPR_BRIDGE_APK)." >&2
     exit 1
+fi
+
+# Android 14+ rejects writable DEX/APK files in CLASSPATH with SecurityException
+if [[ -w "$APK_PATH" ]]; then
+    chmod 444 "$APK_PATH" 2>/dev/null || true
 fi
 
 export XDG_RUNTIME_DIR="$PREFIX/tmp/h"

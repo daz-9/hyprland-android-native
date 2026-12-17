@@ -253,6 +253,16 @@ int CAndroidBackend::drmRenderNodeFD() {
 }
 
 bool CAndroidBackend::dispatchEvents() {
+    if (!m_bInputEmitted && m_pParent) {
+        m_bInputEmitted = true;
+        if (m_pPointer)
+            m_pParent->events.newPointer.emit(m_pPointer);
+        if (m_pKeyboard)
+            m_pParent->events.newKeyboard.emit(m_pKeyboard);
+        if (m_pTouch)
+            m_pParent->events.newTouch.emit(m_pTouch);
+    }
+
     static bool pressedKeys[256] = {false};
 
     hypr_bridge_event_t ev{};
@@ -420,15 +430,8 @@ void CAndroidBackend::onReady() {
             m_vOutputs[0]->swapchain = CSwapchain::create(m_pAllocator, self.lock());
         m_pParent->events.newOutput.emit(m_vOutputs[0]);
     }
-    if (m_pPointer && m_pParent) {
-        m_pParent->events.newPointer.emit(m_pPointer);
-    }
-    if (m_pKeyboard && m_pParent) {
-        m_pParent->events.newKeyboard.emit(m_pKeyboard);
-    }
-    if (m_pTouch && m_pParent) {
-        m_pParent->events.newTouch.emit(m_pTouch);
-    }
+    // Note: newPointer / newKeyboard / newTouch are deferred to the first
+    // dispatchEvents() tick so Hyprland's g_pInputManager is initialized first.
 }
 
 std::vector<SDRMFormat> CAndroidBackend::getRenderFormats() {

@@ -302,6 +302,7 @@ jobs:
           for f in "${INSTALL_PREFIX}/lib/"*.so* "${INSTALL_PREFIX}/bin/"*; do
             [ -f "$f" ] && [ ! -L "$f" ] || continue
             patchelf --set-rpath "$RPATH" "$f" || true
+            patchelf --replace-needed libEGL.so.1 libEGL.so --replace-needed libGLESv2.so.2 libGLESv2.so "$f" || true
           done
           file -L "${INSTALL_PREFIX}/lib/libhypr_android_bridge.so" \
                   "${INSTALL_PREFIX}/lib/libaquamarine.so" \

@@ -102,8 +102,9 @@ namespace Aquamarine {
         SP<CAndroidTouch>                                               m_pTouch;
         SP<IAllocator>                                                  m_pAllocator;
 
-        int                                                             m_iTimerFD = -1;
-        bool                                                            m_bRunning = false;
+        int                                                             m_iTimerFD      = -1;
+        bool                                                            m_bRunning      = false;
+        bool                                                            m_bInputEmitted = false;
 
         friend class CAndroidOutput;
     };

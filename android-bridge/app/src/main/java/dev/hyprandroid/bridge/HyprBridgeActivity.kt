@@ -49,7 +49,13 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
         surfaceView = SurfaceView(this).apply {
             isFocusable = true
             isFocusableInTouchMode = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                defaultFocusHighlightEnabled = false
+            }
             holder.addCallback(this@HyprBridgeActivity)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.decorView.defaultFocusHighlightEnabled = false
         }
         setContentView(surfaceView)
         enterImmersiveMode()

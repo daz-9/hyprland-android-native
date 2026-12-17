@@ -116,6 +116,7 @@ jobs:
           set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+          set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "" FORCE)
           set(PKG_CONFIG_EXECUTABLE "/usr/local/bin/termux-pkg-config" CACHE FILEPATH "" FORCE)
           set(CMAKE_PREFIX_PATH "${INSTALL_PREFIX};${TERMUX_PREFIX};/usr/local/lib/cmake" CACHE STRING "" FORCE)
           add_compile_definitions(__TERMUX__=1)

@@ -266,7 +266,7 @@ bool CAndroidBackend::dispatchEvents() {
                     ANativeWindow* win = hypr_bridge_acquire_window(&w, &h);
                     if (win) {
                         m_vOutputs[0]->attachNativeWindow(win, w, h);
-                        m_vOutputs[0]->events.state.emit();
+                        m_vOutputs[0]->events.state.emit(IOutput::SStateEvent{.size = m_vOutputs[0]->m_vSize});
                     }
                 }
                 break;

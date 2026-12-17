@@ -38,6 +38,7 @@ ROOT_PACKAGES = [
     "libexpat",
     "libglvnd",
     "libglvnd-dev",
+    "libiniparser",
     "libjpeg-turbo",
     "libjxl",
     "libpixman",

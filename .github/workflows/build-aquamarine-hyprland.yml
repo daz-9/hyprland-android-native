@@ -171,37 +171,27 @@ jobs:
           ninja -C /tmp/build-hyprlang
           ninja -C /tmp/build-hyprlang install
 
-          # 4. hyprgraphics
-          git clone --depth 1 --branch v0.5.1 https://github.com/hyprwm/hyprgraphics.git /tmp/src-hyprgraphics
+          # 4. hyprgraphics (>= 0.8.0 required by hyprtoolkit)
+          git clone --depth 1 https://github.com/hyprwm/hyprgraphics.git /tmp/src-hyprgraphics
           cmake -S /tmp/src-hyprgraphics -B /tmp/build-hyprgraphics "${COMMON_CMAKE[@]}"
           ninja -C /tmp/build-hyprgraphics
           ninja -C /tmp/build-hyprgraphics install
 
-          # 5. hyprcursor
-          git clone --depth 1 --branch v0.1.13 https://github.com/hyprwm/hyprcursor.git /tmp/src-hyprcursor
+          # 5. tomlplusplus (header-only, needed by hyprcursor)
+          git clone --depth 1 --branch v3.4.0 https://github.com/marzer/tomlplusplus.git /tmp/src-tomlpp
+          cmake -S /tmp/src-tomlpp -B /tmp/build-tomlpp "${COMMON_CMAKE[@]}" -DBUILD_TESTS=OFF
+          ninja -C /tmp/build-tomlpp install
+
+          # 6. hyprcursor
+          git clone --depth 1 https://github.com/hyprwm/hyprcursor.git /tmp/src-hyprcursor
           cmake -S /tmp/src-hyprcursor -B /tmp/build-hyprcursor "${COMMON_CMAKE[@]}"
           ninja -C /tmp/build-hyprcursor
           ninja -C /tmp/build-hyprcursor install
 
-          # 6. hyprland-protocols
+          # 7. hyprland-protocols
           git clone --depth 1 https://github.com/hyprwm/hyprland-protocols.git /tmp/src-hyprland-protocols
           meson setup /tmp/build-hyprland-protocols /tmp/src-hyprland-protocols --prefix="${TERMUX_PREFIX}"
           ninja -C /tmp/build-hyprland-protocols install
-
-          # 7. hyprtoolkit & hyprtoolkit-lua (from hyprland-termux)
-          HWS_DIR="/usr/local/lib/cmake/hyprwayland-scanner"
-          cmake -S /tmp/hyprland-termux/hyprtoolkit -B /tmp/build-hyprtoolkit "${COMMON_CMAKE[@]}" \
-            -Dhyprwayland-scanner_DIR="${HWS_DIR}" \
-            -DOpenGL_GL_PREFERENCE=GLVND \
-            -DOPENGL_egl_LIBRARY="${TERMUX_PREFIX}/lib/libEGL.so" \
-            -DOPENGL_gles3_LIBRARY="${TERMUX_PREFIX}/lib/libGLESv2.so" \
-            -DOPENGL_INCLUDE_DIR="${TERMUX_PREFIX}/include"
-          ninja -C /tmp/build-hyprtoolkit
-          ninja -C /tmp/build-hyprtoolkit install
-
-          cmake -S /tmp/hyprland-termux/hyprtoolkit-lua -B /tmp/build-hyprtoolkit-lua "${COMMON_CMAKE[@]}"
-          ninja -C /tmp/build-hyprtoolkit-lua
-          ninja -C /tmp/build-hyprtoolkit-lua install
 
           # 8. re2 (from hyprland-termux) & muparser
           cmake -S /tmp/hyprland-termux/re2 -B /tmp/build-re2 "${COMMON_CMAKE[@]}" -DRE2_BUILD_TESTING=OFF
@@ -219,12 +209,9 @@ jobs:
 
       - name: Build patched Aquamarine
         run: |
-          HWS_DIR="$(dirname "$(find /usr/local -iname '*hyprwayland-scanner*config*.cmake' | head -n1)")"
-          echo "hyprwayland-scanner_DIR=$HWS_DIR"
+          HWS_DIR="/usr/local/lib/cmake/hyprwayland-scanner"
           cmake -S /tmp/hyprland-termux/aquamarine -B /tmp/build-aquamarine -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-29 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
             -Dhyprwayland-scanner_DIR="${HWS_DIR}" \
@@ -235,6 +222,31 @@ jobs:
           ninja -C /tmp/build-aquamarine
           ninja -C /tmp/build-aquamarine install
           file "${INSTALL_PREFIX}/lib/libaquamarine.so"*
+
+      - name: Build hyprtoolkit and hyprtoolkit-lua
+        run: |
+          HWS_DIR="/usr/local/lib/cmake/hyprwayland-scanner"
+          cmake -S /tmp/hyprland-termux/hyprtoolkit -B /tmp/build-hyprtoolkit -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${TERMUX_PREFIX}" \
+            -DBUILD_TESTING=OFF \
+            -Dhyprwayland-scanner_DIR="${HWS_DIR}" \
+            -DOpenGL_GL_PREFERENCE=GLVND \
+            -DOPENGL_egl_LIBRARY="${TERMUX_PREFIX}/lib/libEGL.so" \
+            -DOPENGL_gles3_LIBRARY="${TERMUX_PREFIX}/lib/libGLESv2.so" \
+            -DOPENGL_opengl_LIBRARY="${TERMUX_PREFIX}/lib/libOpenGL.so" \
+            -DOPENGL_INCLUDE_DIR="${TERMUX_PREFIX}/include"
+          ninja -C /tmp/build-hyprtoolkit
+          ninja -C /tmp/build-hyprtoolkit install
+
+          cmake -S /tmp/hyprland-termux/hyprtoolkit-lua -B /tmp/build-hyprtoolkit-lua -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${TERMUX_PREFIX}" \
+            -DBUILD_TESTING=OFF
+          ninja -C /tmp/build-hyprtoolkit-lua
+          ninja -C /tmp/build-hyprtoolkit-lua install
 
       - name: Build patched Hyprland + libhyprland_android.so
         run: |

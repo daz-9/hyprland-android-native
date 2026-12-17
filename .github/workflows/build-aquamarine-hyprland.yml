@@ -40,9 +40,13 @@ jobs:
         run: |
           sudo mkdir -p "${TERMUX_PREFIX}" "${INSTALL_PREFIX}/lib/pkgconfig" "${INSTALL_PREFIX}/include" "${INSTALL_PREFIX}/bin"
           sudo python3 scripts/ci/fetch-termux-sysroot.py /
-          curl -fL --retry 3 "${HYPRLAND_TERMUX_DEB}" -o /tmp/hyprland-termux.deb
-          sudo dpkg-deb -x /tmp/hyprland-termux.deb /
           sudo chown -R "$(id -u):$(id -g)" /data
+          curl -fL --retry 3 "${HYPRLAND_TERMUX_DEB}" -o /tmp/hyprland-termux.deb
+          mkdir -p /tmp/ht-extract
+          dpkg-deb -x /tmp/hyprland-termux.deb /tmp/ht-extract
+          chmod -R u+rwX,go+rX /tmp/ht-extract
+          cp -a /tmp/ht-extract/data/data/com.termux/files/usr/. "${TERMUX_PREFIX}/"
+          rm -rf /tmp/ht-extract /tmp/hyprland-termux.deb
           printf 'INPUT(-lc)\n' > "${TERMUX_PREFIX}/lib/librt.so"
           printf 'INPUT(-lc)\n' > "${TERMUX_PREFIX}/lib/libpthread.so"
 

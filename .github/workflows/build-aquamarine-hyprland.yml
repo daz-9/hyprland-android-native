@@ -198,7 +198,7 @@ jobs:
 
           # 7. hyprland-protocols
           git clone --depth 1 https://github.com/hyprwm/hyprland-protocols.git /tmp/src-hyprland-protocols
-          meson setup /tmp/build-hyprland-protocols /tmp/src-hyprland-protocols --prefix="${TERMUX_PREFIX}"
+          cmake -S /tmp/src-hyprland-protocols -B /tmp/build-hyprland-protocols "${COMMON_CMAKE[@]}"
           ninja -C /tmp/build-hyprland-protocols install
 
           # 8. re2 (from hyprland-termux) & muparser

@@ -171,8 +171,8 @@ jobs:
           ninja -C /tmp/build-hyprlang
           ninja -C /tmp/build-hyprlang install
 
-          # 4. hyprgraphics (>= 0.8.0 required by hyprtoolkit)
-          git clone --depth 1 https://github.com/hyprwm/hyprgraphics.git /tmp/src-hyprgraphics
+          # 4. hyprgraphics (v0.8.0 matching hyprland-termux / hyprtoolkit 0.8.0)
+          git clone --depth 1 --branch v0.8.0 https://github.com/hyprwm/hyprgraphics.git /tmp/src-hyprgraphics
           cmake -S /tmp/src-hyprgraphics -B /tmp/build-hyprgraphics "${COMMON_CMAKE[@]}"
           ninja -C /tmp/build-hyprgraphics
           ninja -C /tmp/build-hyprgraphics install

@@ -1,0 +1,27 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+HYPR_PREFIX="${HYPR_PREFIX:-$HOME/.local/hyprland}"
+BRIDGE_LIB="$HYPR_PREFIX/lib/libhypr_android_bridge.so"
+HYPR_TARGET="${HYPR_TARGET:-$HYPR_PREFIX/bin/Hyprland}"
+APK_PATH="${HYPR_BRIDGE_APK:-$(pm path dev.hyprandroid.bridge 2>/dev/null | head -n1 | cut -d: -f2)}"
+
+if [[ -z "$APK_PATH" || ! -f "$APK_PATH" ]]; then
+    echo "Error: dev.hyprandroid.bridge APK not installed (or set HYPR_BRIDGE_APK)." >&2
+    exit 1
+fi
+
+export XDG_RUNTIME_DIR="$PREFIX/tmp/h"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+rm -rf "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/hypr 2>/dev/null || true
+
+# Compositor-only Android Native EGL; constructor in Hyprland restores LD_LIBRARY_PATH
+# before main() so child Wayland clients keep Termux Mesa / PanVK.
+export HYPR_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-__UNSET__}"
+export LD_LIBRARY_PATH="$HOME/.local/lib/android-egl:$HYPR_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export HYPR_ANDROID_BRIDGE=1
+unset DISPLAY WAYLAND_DISPLAY
+
+exec env CLASSPATH="$APK_PATH" /system/bin/app_process / \
+    dev.hyprandroid.bridge.HyprLauncher "$BRIDGE_LIB" "$HYPR_TARGET" "$@"

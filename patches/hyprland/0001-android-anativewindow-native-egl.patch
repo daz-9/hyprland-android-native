@@ -1,0 +1,130 @@
+diff --git a/src/Compositor.cpp b/src/Compositor.cpp
+index 1111111..2222222 100644
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -1,4 +1,21 @@
++#include <cstdlib>
++#include <cstring>
++
++// Restore LD_LIBRARY_PATH before main() so child Wayland clients do not inherit
++// ~/.local/lib/android-egl (Android vendor libEGL/libGLESv2).
++__attribute__((constructor)) static void hyprRestoreOrigLdLibraryPath() {
++    const char* orig = std::getenv("HYPR_ORIG_LD_LIBRARY_PATH");
++    if (!orig)
++        return;
++    if (std::strcmp(orig, "__UNSET__") == 0) {
++        unsetenv("LD_LIBRARY_PATH");
++    } else {
++        setenv("LD_LIBRARY_PATH", orig, 1);
++    }
++    unsetenv("HYPR_ORIG_LD_LIBRARY_PATH");
++}
++
+ 
+ #include "Compositor.hpp"
+ #include "helpers/MiscFunctions.hpp"
+ #include "render/decorations/DecorationPositioner.hpp"
+@@ -345,7 +362,13 @@ void CCompositor::initServer(std::string socketName, int socketFd) {
+ 
+     std::vector<Aquamarine::SBackendImplementationOptions> implementations;
+     Aquamarine::SBackendImplementationOptions              option;
+-    if (!getenv("DISPLAY")) {
++    const bool                                             useAndroidBridge = getenv("HYPR_ANDROID_BRIDGE") != nullptr;
++    if (useAndroidBridge) {
++        option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_ANDROID;
++        option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_MANDATORY;
++        implementations.emplace_back(option);
++    } else {
++    if (!getenv("DISPLAY")) {
+         option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_HEADLESS;
+         option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_MANDATORY;
+         implementations.emplace_back(option);
+@@ -361,6 +384,7 @@ void CCompositor::initServer(std::string socketName, int socketFd) {
+         option.backendType        = Aquamarine::eBackendType::AQ_BACKEND_WAYLAND;
+         option.backendRequestMode = Aquamarine::eBackendRequestMode::AQ_BACKEND_REQUEST_FALLBACK;
+         implementations.emplace_back(option);
++    }
+     }
+ 
+     m_aqBackend = CBackend::create(implementations, options);
+diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
+index 1111111..2222222 100644
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -10,6 +10,7 @@
+ #include <pango/pangocairo.h>
+ #include "OpenGL.hpp"
+ #include <aquamarine/backend/X11.hpp>
++#include <aquamarine/backend/Android.hpp>
+ #include "../desktop/view/window/WindowPresentation.hpp"
+ #include "Renderer.hpp"
+ #include "SceneResources.hpp"
+@@ -184,6 +185,19 @@ static Aquamarine::SP<Aquamarine::CX11Output> getX11Output() {
+     return nullptr;
+ }
+ 
++static Aquamarine::SP<Aquamarine::CAndroidOutput> getAndroidOutput() {
++    if (!Core::compositor() || !Core::compositor()->m_aqBackend)
++        return nullptr;
++    for (const auto& impl : Core::compositor()->m_aqBackend->getImplementations()) {
++        if (impl && impl->type() == Aquamarine::AQ_BACKEND_ANDROID) {
++            auto android = Hyprutils::Memory::reinterpretPointerCast<Aquamarine::CAndroidBackend>(impl);
++            if (android && !android->m_vOutputs.empty())
++                return android->m_vOutputs[0];
++        }
++    }
++    return nullptr;
++}
++
+ void CHyprOpenGLImpl::initEGL(bool gbm) {
+     std::vector<EGLint> attrs;
+     if (m_exts.KHR_display_reference) {
+@@ -194,8 +208,13 @@ void CHyprOpenGLImpl::initEGL(bool gbm) {
+     attrs.push_back(EGL_NONE);
+ 
+     if (Core::compositor() && Core::compositor()->m_aqBackend && Core::compositor()->m_aqBackend->drmFD() < 0) {
+-        auto x11Out = getX11Output();
+-        m_eglDisplay = (x11Out && x11Out->m_eglDisplay != EGL_NO_DISPLAY) ? x11Out->m_eglDisplay : eglGetDisplay(EGL_DEFAULT_DISPLAY);
++        auto androidOut = getAndroidOutput();
++        if (androidOut && androidOut->m_eglDisplay != EGL_NO_DISPLAY) {
++            m_eglDisplay = androidOut->m_eglDisplay;
++        } else {
++            auto x11Out  = getX11Output();
++            m_eglDisplay = (x11Out && x11Out->m_eglDisplay != EGL_NO_DISPLAY) ? x11Out->m_eglDisplay : eglGetDisplay(EGL_DEFAULT_DISPLAY);
++        }
+     } else {
+         m_eglDisplay = m_proc.eglGetPlatformDisplayEXT(gbm ? EGL_PLATFORM_GBM_KHR : EGL_PLATFORM_DEVICE_EXT, gbm ? m_gbmDevice : m_eglDevice, attrs.data());
+     }
+@@ -823,8 +842,12 @@ void CHyprOpenGLImpl::makeEGLCurrent() {
+     if (!Core::compositor() || !Render::GL::gl())
+         return;
+ 
+-    auto x11Out = getX11Output();
+-    EGLSurface surf = (x11Out && x11Out->m_eglSurface != EGL_NO_SURFACE) ? x11Out->m_eglSurface : EGL_NO_SURFACE;
++    EGLSurface surf = EGL_NO_SURFACE;
++    if (auto androidOut = getAndroidOutput(); androidOut && androidOut->m_eglSurface != EGL_NO_SURFACE)
++        surf = androidOut->m_eglSurface;
++    else if (auto x11Out = getX11Output(); x11Out && x11Out->m_eglSurface != EGL_NO_SURFACE)
++        surf = x11Out->m_eglSurface;
++
+     if (eglGetCurrentContext() != Render::GL::gl()->m_eglContext || eglGetCurrentSurface(EGL_DRAW) != surf)
+         eglMakeCurrent(Render::GL::gl()->m_eglDisplay, surf, surf, Render::GL::gl()->m_eglContext);
+ }
+@@ -984,9 +1007,14 @@ void CHyprOpenGLImpl::end(CRenderContext& ctx) {
+                 }
+             }
+ 
+-            auto x11OutEnd = getX11Output();
+-            if (x11OutEnd && x11OutEnd->m_eglSurface != EGL_NO_SURFACE) {
+-                eglMakeCurrent(m_eglDisplay, x11OutEnd->m_eglSurface, x11OutEnd->m_eglSurface, m_eglContext);
++            EGLSurface directSurf = EGL_NO_SURFACE;
++            if (auto androidOutEnd = getAndroidOutput(); androidOutEnd && androidOutEnd->m_eglSurface != EGL_NO_SURFACE)
++                directSurf = androidOutEnd->m_eglSurface;
++            else if (auto x11OutEnd = getX11Output(); x11OutEnd && x11OutEnd->m_eglSurface != EGL_NO_SURFACE)
++                directSurf = x11OutEnd->m_eglSurface;
++
++            if (directSurf != EGL_NO_SURFACE) {
++                eglMakeCurrent(m_eglDisplay, directSurf, directSurf, m_eglContext);
+                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                 ctx.m_data.currentFB.reset();
+                 setViewport(0, 0, PMONITOR->m_pixelSize.x, PMONITOR->m_pixelSize.y);

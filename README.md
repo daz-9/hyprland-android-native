@@ -1,0 +1,48 @@
+# hyprland-android-native
+
+Native **Hyprland (`v0.57.0`)** on Android/Termux using **Android Native EGL (`/system/lib64/lib{EGL,GLESv2}.so`) + direct `ANativeWindow` (`eglCreateWindowSurface` + `eglSwapBuffers`)** via a lightweight Kotlin/AIDL companion bridge.
+
+No `Termux:X11`, no `virgl_test_server_android`, no `ANGLE`, no `glReadPixels`, and no Termux:GUI protobuf/socket frame hop.
+
+## Architecture
+
+```text
+Wayland Clients (foot, quickshell, xorg-xwayland, etc.)
+   │  wl_shm (Termux Mesa / PanVK / software — LD_LIBRARY_PATH restored before main())
+   ▼
+Hyprland v0.57.0 (CHyprOpenGLImpl -> FBO 0, Android vendor libEGL/libGLESv2)
+   │  Aquamarine CAndroidBackend (AQ_BACKEND_ANDROID)
+   │  eglCreateWindowSurface(ANativeWindow*) + eglSwapBuffers() (VSync + BufferQueue fences)
+   ▼
+libhypr_android_bridge.so (JNI ANativeWindow_fromSurface + eventfd input queue)
+   ▲  Android Binder (IHyprSurfaceBridge.aidl)
+   │
+HyprBridgeActivity (Fullscreen SurfaceView + Touch/Mouse/Keyboard forwarding)
+   ▼
+Android SurfaceFlinger (Zero-Copy Direct Presentation)
+```
+
+## Layout
+
+- `android-bridge/` — Standalone Kotlin + AIDL Android Companion APK (`dev.hyprandroid.bridge`) and `app_process` launcher (`HyprLauncher.java`).
+- `bridge-native/` — `libhypr_android_bridge.so` C/JNI bridge (`ANativeWindow_fromSurface`, `eventfd` input queue, Android→evdev keycode mapper).
+- `patches/aquamarine/` — `CAndroidBackend`, `CAndroidOutput`, `CAndroidPointer`, `CAndroidKeyboard`, `CAndroidTouch`, plus registration patch for `hyprland-termux/aquamarine`.
+- `patches/hyprland/` — Minimal patch for `Hyprland/src/render/OpenGL.cpp` & `src/Compositor.cpp` (`AQ_BACKEND_ANDROID` selection + `LD_LIBRARY_PATH` constructor isolation).
+- `scripts/` — Helper scripts (`setup-android-egl.sh`, `apply-patches.sh`, `build-local.sh`, `hypr-android`).
+- `.github/workflows/build-bridge-apk.yml` — CI workflow to build `app-debug.apk`.
+
+## Quick Start
+
+1. **Build & install the Companion APK** via GitHub Actions (`.github/workflows/build-bridge-apk.yml`) or Android Studio / Gradle (`cd android-bridge && gradle :app:assembleDebug`).
+2. **Create Android Native EGL symlinks:**
+   ```bash
+   ./scripts/setup-android-egl.sh
+   ```
+3. **Build `libhypr_android_bridge.so`, `aquamarine`, and `Hyprland`:**
+   ```bash
+   ./scripts/build-local.sh ~/projects/hyprland-termux
+   ```
+4. **Launch Hyprland:**
+   ```bash
+   ./scripts/hypr-android
+   ```

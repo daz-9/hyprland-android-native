@@ -1,0 +1,74 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1111111..2222222 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -76,7 +76,7 @@ target_include_directories(
+   PRIVATE "./src" "./src/include" "./protocols" "${CMAKE_BINARY_DIR}")
+ set_target_properties(aquamarine PROPERTIES VERSION ${AQUAMARINE_VERSION}
+                                             SOVERSION 15)
+-target_link_libraries(aquamarine OpenGL::EGL OpenGL::GLES3 PkgConfig::deps Threads::Threads android-shmem)
++target_link_libraries(aquamarine OpenGL::EGL OpenGL::GLES3 PkgConfig::deps Threads::Threads android-shmem hypr_android_bridge android)
+ check_include_file("sys/timerfd.h" HAS_TIMERFD)
+ pkg_check_modules(epoll IMPORTED_TARGET epoll-shim)
+ if(NOT HAS_TIMERFD AND epoll_FOUND)
+diff --git a/include/aquamarine/backend/Backend.hpp b/include/aquamarine/backend/Backend.hpp
+index 1111111..2222222 100644
+--- a/include/aquamarine/backend/Backend.hpp
++++ b/include/aquamarine/backend/Backend.hpp
+@@ -27,6 +27,7 @@ namespace Aquamarine {
+         AQ_BACKEND_WAYLAND = 0,
+         AQ_BACKEND_DRM,
+          AQ_BACKEND_X11,
++        AQ_BACKEND_ANDROID,
+         AQ_BACKEND_HEADLESS,
+         AQ_BACKEND_NULL,
+     };
+diff --git a/src/backend/Backend.cpp b/src/backend/Backend.cpp
+index 1111111..2222222 100644
+--- a/src/backend/Backend.cpp
++++ b/src/backend/Backend.cpp
+@@ -5,6 +5,7 @@
+ #include <aquamarine/backend/Null.hpp>
+ #include <aquamarine/allocator/GBM.hpp>
+ #include <aquamarine/backend/X11.hpp>
++#include <aquamarine/backend/Android.hpp>
+ #include <aquamarine/allocator/SHM.hpp>
+ #include <hyprutils/os/FileDescriptor.hpp>
+ #include <algorithm>
+@@ -44,6 +45,7 @@ static const char* backendTypeToName(eBackendType type) {
+         case AQ_BACKEND_HEADLESS: return "headless";
+         case AQ_BACKEND_WAYLAND: return "wayland";
+         case AQ_BACKEND_X11: return "x11";
++        case AQ_BACKEND_ANDROID: return "android";
+         default: break;
+     }
+     return "invalid";
+@@ -105,6 +107,10 @@ Hyprutils::Memory::CSharedPointer<CBackend> Aquamarine::CBackend::create(const s
+             auto ref = SP<CX11Backend>(new CX11Backend(backend));
+             backend->implementations.emplace_back(ref);
+             ref->self = ref;
++        } else if (b.backendType == AQ_BACKEND_ANDROID) {
++            auto ref = SP<CAndroidBackend>(new CAndroidBackend(backend));
++            backend->implementations.emplace_back(ref);
++            ref->self = ref;
+         } else {
+             backend->log(AQ_LOG_ERROR, std::format("Unknown backend id: {}", (int)b.backendType));
+             continue;
+@@ -178,7 +184,7 @@ bool Aquamarine::CBackend::start() {
+ 
+     // TODO: obviously change this when (if) we add different allocators.
+     for (auto const& b : implementations) {
+-        if (b->type() == AQ_BACKEND_X11) {
++        if (b->type() == AQ_BACKEND_X11 || b->type() == AQ_BACKEND_ANDROID) {
+             primaryAllocator = CSHMAllocator::create(self);
+             break;
+         }
+@@ -266,7 +272,7 @@ std::vector<SDRMFormat> Aquamarine::CBackend::getPrimaryRenderFormats() {
+ 
+ std::vector<SDRMFormat> Aquamarine::CBackend::getPrimaryRenderFormats() {
+     for (auto const& b : implementations) {
+-        if (b->type() != AQ_BACKEND_DRM && b->type() != AQ_BACKEND_WAYLAND && b->type() != AQ_BACKEND_X11)
++        if (b->type() != AQ_BACKEND_DRM && b->type() != AQ_BACKEND_WAYLAND && b->type() != AQ_BACKEND_X11 && b->type() != AQ_BACKEND_ANDROID)
+             continue;
+ 
+         return b->getRenderFormats();

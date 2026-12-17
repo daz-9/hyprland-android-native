@@ -1,3 +1,25 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1111111..2222222 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -319,10 +319,17 @@ endif()
+ 
+ add_library(hyprland_lib STATIC ${SRCFILES})
+ add_executable(Hyprland src/main.cpp ${TRACY_CPP_FILES})
+ target_link_libraries(Hyprland hyprland_lib)
++target_link_libraries(hyprland_lib PUBLIC android-glob)
++
++add_library(hyprland_android SHARED src/main.cpp ${TRACY_CPP_FILES})
++target_compile_definitions(hyprland_android PRIVATE HYPRLAND_ANDROID_SHARED=1)
++target_link_libraries(hyprland_android hyprland_lib)
++install(TARGETS hyprland_android LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ 
+ target_include_directories(hyprland_lib PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
+ target_include_directories(Hyprland PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
++target_include_directories(hyprland_android PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
+ target_link_libraries(hyprland_lib PRIVATE glaze::glaze)
+ 
+ set(USE_GPROF OFF)
 diff --git a/src/Compositor.cpp b/src/Compositor.cpp
 index 1111111..2222222 100644
 --- a/src/Compositor.cpp
@@ -47,6 +69,22 @@ index 1111111..2222222 100644
      }
  
      m_aqBackend = CBackend::create(implementations, options);
+diff --git a/src/main.cpp b/src/main.cpp
+index 1111111..2222222 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -52,7 +52,11 @@ static void ignoreSIGCHLD() {
+     sigaction(SIGCHLD, &act, nullptr);
+ }
+ 
++#ifdef HYPRLAND_ANDROID_SHARED
++extern "C" int hyprland_android_main(int argc, char** argv) {
++#else
+ int main(int argc, char** argv) {
++#endif
+ 
+     // export HYPRLAND_CMD
+     std::string cmd = argv[0];
 diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
 index 1111111..2222222 100644
 --- a/src/render/OpenGL.cpp

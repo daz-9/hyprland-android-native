@@ -3,7 +3,7 @@ set -euo pipefail
 
 HYPR_PREFIX="${HYPR_PREFIX:-$HOME/.local/hyprland}"
 BRIDGE_LIB="$HYPR_PREFIX/lib/libhypr_android_bridge.so"
-HYPR_TARGET="${HYPR_TARGET:-$HYPR_PREFIX/bin/Hyprland}"
+HYPR_TARGET="${HYPR_TARGET:-$HYPR_PREFIX/lib/libhyprland_android.so}"
 APK_PATH="${HYPR_BRIDGE_APK:-$(pm path dev.hyprandroid.bridge 2>/dev/null | head -n1 | cut -d: -f2)}"
 
 if [[ -z "$APK_PATH" || ! -f "$APK_PATH" ]]; then

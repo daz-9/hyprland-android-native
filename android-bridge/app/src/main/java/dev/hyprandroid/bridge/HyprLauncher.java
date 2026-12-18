@@ -129,6 +129,19 @@ public final class HyprLauncher {
         bundle.putBinder(HyprBridgeActivity.EXTRA_BRIDGE_BINDER, binder);
         intent.putExtra(HyprBridgeActivity.EXTRA_BRIDGE_BUNDLE, bundle);
 
+        float targetHz = 90f;
+        String hzEnv = System.getenv("HYPR_ANDROID_HZ");
+        if (hzEnv != null && !hzEnv.isEmpty()) {
+            try {
+                float parsed = Float.parseFloat(hzEnv.trim());
+                if (parsed >= 30f && parsed <= 240f) {
+                    targetHz = parsed;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        intent.putExtra(HyprBridgeActivity.EXTRA_TARGET_HZ, targetHz);
+
         Class<?> serviceManager = Class.forName("android.os.ServiceManager");
         Method getService = serviceManager.getMethod("getService", String.class);
         IBinder amBinder = (IBinder) getService.invoke(null, "activity");

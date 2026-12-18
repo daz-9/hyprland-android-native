@@ -20,6 +20,7 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         const val EXTRA_BRIDGE_BUNDLE = "hypr_bridge_bundle"
         const val EXTRA_BRIDGE_BINDER = "hypr_bridge_binder"
+        const val EXTRA_TARGET_HZ = "hypr_target_hz"
 
         // Linux input-event-codes.h mouse buttons
         private const val BTN_LEFT = 0x110
@@ -41,6 +42,7 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
     private var surfaceReady = false
     private var surfaceWidth = 0
     private var surfaceHeight = 0
+    private var targetHz: Float = 90f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,12 +62,47 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
         setContentView(surfaceView)
         enterImmersiveMode()
         attachBridgeFromIntent(intent)
+        applyRefreshRate(intent?.getFloatExtra(EXTRA_TARGET_HZ, 90f) ?: 90f)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         attachBridgeFromIntent(intent)
+        applyRefreshRate(intent.getFloatExtra(EXTRA_TARGET_HZ, targetHz))
+    }
+
+    private fun applyRefreshRate(hz: Float) {
+        targetHz = if (hz in 30f..240f) hz else 90f
+        val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val attrs = window.attributes
+        attrs.preferredRefreshRate = targetHz
+        if (disp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val bestMode = disp.supportedModes.minByOrNull { kotlin.math.abs(it.refreshRate - targetHz) }
+            if (bestMode != null) {
+                attrs.preferredDisplayModeId = bestMode.modeId
+            }
+        }
+        window.attributes = attrs
+        applySurfaceFrameRate()
+    }
+
+    private fun applySurfaceFrameRate() {
+        if (!surfaceReady) return
+        val surf = surfaceView.holder.surface ?: return
+        if (!surf.isValid) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            surf.setFrameRate(
+                targetHz,
+                android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            surf.setFrameRate(
+                targetHz,
+                android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+            )
+        }
     }
 
     private fun attachBridgeFromIntent(intent: Intent?) {
@@ -114,6 +151,7 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceReady = true
+        applySurfaceFrameRate()
         val frame = holder.surfaceFrame
         surfaceWidth = frame.width()
         surfaceHeight = frame.height()
@@ -127,6 +165,7 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         surfaceReady = true
+        applySurfaceFrameRate()
         surfaceWidth = width
         surfaceHeight = height
         try {

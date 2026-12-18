@@ -57,11 +57,28 @@ cleanup_daemons
 export HYPR_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-__UNSET__}"
 export LD_LIBRARY_PATH="$HOME/.local/lib/android-egl:$HYPR_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export HYPR_ANDROID_BRIDGE=1
+export HYPR_ANDROID_HZ="${HYPR_ANDROID_HZ:-90}"
 # --headless: offscreen pbuffer output, no Activity, never touches the screen (for testing / hyprctl / profiling).
-if [[ "${1:-}" == "--headless" ]]; then
-    shift
-    export HYPR_ANDROID_HEADLESS=1
-fi
+# --hz <60|90>: target display refresh rate (default 90; also configurable via HYPR_ANDROID_HZ).
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --headless)
+            export HYPR_ANDROID_HEADLESS=1
+            shift
+            ;;
+        --hz)
+            export HYPR_ANDROID_HZ="${2:-90}"
+            shift 2
+            ;;
+        --hz=*)
+            export HYPR_ANDROID_HZ="${1#--hz=}"
+            shift
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
 unset DISPLAY WAYLAND_DISPLAY
 
 env CLASSPATH="$APK_PATH" /system/bin/app_process / \

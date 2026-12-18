@@ -16,6 +16,16 @@ namespace {
         clock_gettime(CLOCK_MONOTONIC, &ts);
         return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
     }
+
+    int targetRefreshHz() {
+        const char* env = getenv("HYPR_ANDROID_HZ");
+        if (env && *env) {
+            int hz = atoi(env);
+            if (hz >= 30 && hz <= 240)
+                return hz;
+        }
+        return 90;
+    }
 }
 
 // --- Input Devices ---
@@ -38,13 +48,23 @@ const std::string& CAndroidTouch::getName() {
 // --- CAndroidOutput ---
 
 CAndroidOutput::CAndroidOutput(SP<CAndroidBackend> backend, const std::string& name) : m_pBackend(backend) {
-    this->name        = name.empty() ? "ANDROID-1" : name;
-    auto mode         = Hyprutils::Memory::makeShared<SOutputMode>();
-    mode->pixelSize   = m_vSize;
-    mode->refreshRate = 60000;
-    mode->preferred   = true;
-    modes.emplace_back(mode);
-    state->setMode(mode);
+    this->name       = name.empty() ? "ANDROID-1" : name;
+    const int prefHz = targetRefreshHz();
+
+    auto modePref         = Hyprutils::Memory::makeShared<SOutputMode>();
+    modePref->pixelSize   = m_vSize;
+    modePref->refreshRate = prefHz * 1000;
+    modePref->preferred   = true;
+    modes.emplace_back(modePref);
+
+    const int altHz = (prefHz == 90) ? 60 : 90;
+    auto      modeAlt = Hyprutils::Memory::makeShared<SOutputMode>();
+    modeAlt->pixelSize   = m_vSize;
+    modeAlt->refreshRate = altHz * 1000;
+    modeAlt->preferred   = false;
+    modes.emplace_back(modeAlt);
+
+    state->setMode(modePref);
     state->setEnabled(true);
 }
 
@@ -80,8 +100,8 @@ void CAndroidOutput::scheduleFrame(const scheduleFrameReason reason) {
         // eglSwapBuffers directly. Wake immediately instead of fighting a free-running timer.
         m_pBackend->armFrameTimer(1);
     } else {
-        // Headless pbuffer has no VSync in eglSwapBuffers; pace to ~60 Hz from last commit.
-        constexpr uint64_t kFramePeriodNs = 16666666ULL;
+        // Headless pbuffer has no VSync in eglSwapBuffers; pace to target Hz from last commit.
+        const uint64_t kFramePeriodNs = 1000000000ULL / static_cast<uint64_t>(targetRefreshHz());
         const uint64_t     now            = nowMonotonicNs();
         const uint64_t     elapsed        = (m_uLastCommitNs > 0 && now >= m_uLastCommitNs) ? (now - m_uLastCommitNs) : kFramePeriodNs;
         const uint64_t     delayNs        = (elapsed < kFramePeriodNs) ? (kFramePeriodNs - elapsed) : 1ULL;
@@ -92,10 +112,10 @@ void CAndroidOutput::scheduleFrame(const scheduleFrameReason reason) {
 bool CAndroidOutput::attachPbuffer(int32_t width, int32_t height) {
     // Headless test mode: render into an offscreen pbuffer, no Activity / no screen takeover.
     m_vSize = {static_cast<double>(width), static_cast<double>(height)};
-    if (!modes.empty()) {
-        modes[0]->pixelSize = m_vSize;
+    for (auto& m : modes)
+        m->pixelSize = m_vSize;
+    if (!modes.empty())
         state->setMode(modes[0]);
-    }
     m_eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (m_eglDisplay == EGL_NO_DISPLAY || !eglInitialize(m_eglDisplay, nullptr, nullptr)) {
         fprintf(stderr, "[CAndroidOutput] headless eglInitialize failed: 0x%x\n", eglGetError());
@@ -122,10 +142,10 @@ bool CAndroidOutput::attachNativeWindow(ANativeWindow* window, int32_t width, in
     m_pNativeWindow = window;
     if (width > 0 && height > 0) {
         m_vSize = {static_cast<double>(width), static_cast<double>(height)};
-        if (!modes.empty()) {
-            modes[0]->pixelSize = m_vSize;
+        for (auto& m : modes)
+            m->pixelSize = m_vSize;
+        if (!modes.empty())
             state->setMode(modes[0]);
-        }
     }
 
     if (m_eglDisplay == EGL_NO_DISPLAY) {

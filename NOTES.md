@@ -1,28 +1,29 @@
+# Session log — 2026-12-18
 
-# Session log — 2026-12-17
-
-## State
-- CI run 50134433212 (hyprtoolkit `sed` shader fix) built green; installed on device but **still crashes**:
-  `compileShader() failed! GL_COMPILE_STATUS not OK!` (hyprtoolkit OpenGL.cpp:82), thread Hyprland-Main.
-- Embedded shaders in installed `libhyprtoolkit.so.0.8.0` have no `GL_ARB_shading_language_include` line.
-- All hyprtoolkit shaders (tex300.vert, CM/border/passthru/quad/rgba.frag) **compile OK** on Mali-G68 (GLES 3.2)
-  in a standalone pbuffer context via `tools/shader-check` -> failure is context-specific, not shader source.
-- Suspects: hyprtoolkit's "borrowed context" ctor (`COpenGLRenderer()` uses eglGetCurrentContext) — no/invalid
-  current context on that thread (glCreateShader returns 0 -> status false), or a GLES 3.0 vs 3.2 context difference.
-
-## Added (commit "Add headless mode ... shader-check tool")
-- `tools/shader-check.cpp` (built locally to ~/.local/bin/shader-check; not yet in CI tarball).
-- `hypr-android --headless`: `HYPR_ANDROID_HEADLESS=1` -> pbuffer output (`attachPbuffer`), HyprLauncher skips
-  the Activity. Size via HYPR_ANDROID_WIDTH/HEIGHT. Untested; needs CI artifact from that push.
-
-## Next
-1. Download latest CI artifact, run `hypr-android --headless`, reproduce the crash without the screen.
-2. Check eglGetCurrentContext() is non-null at hyprtoolkit renderer creation; get real info log
-   (gdb python hook in $PREFIX/tmp/g.py printed nothing — verify glGetShaderInfoLog runs with context current).
-3. Add shader-check to CI tarball; make scripts/apply-patches.sh fail on rejected hunks.
-4. Then: hyprctl checks, input, FPS, Y-flip, cursor.
+## Current State (Working Daily-Driver Stack)
+- **Compositor:** Native Hyprland (`v0.57.0`) running on Android vendor Mali-G68 EGL (`/system/lib64/lib{EGL,GLESv2}.so`) via `CAndroidBackend` (`AQ_BACKEND_ANDROID`) + `dev.hyprandroid.bridge` companion APK on Galaxy Tab S9 FE+ (`SM-X610`, 2560×1600 @ 60 Hz, `scale: 1`).
+- **Frame pacing & idle CPU fix (`0d2f5ae`, CI run `50182207409` green & installed):**
+  - Replaced free-running 60 Hz `timerfd` in `CAndroidBackend` with a one-shot `timerfd` armed on demand by `CAndroidOutput::scheduleFrame()`.
+  - Live `ANativeWindow` wakes immediately (`1 ns`) so `eglSwapBuffers()` with `eglSwapInterval(1)` paces directly to SurfaceFlinger VSync without beat-frequency judder; headless pbuffer paces to ~60 Hz from `m_uLastCommitNs`.
+  - Gated `events.frame.emit()` on `needsFrame` so idle compositing stops.
+- **Companion APK (`37e16b2`, CI run `50186712861` green & installed):**
+  - Disabled `defaultFocusHighlightEnabled` on `surfaceView` and `window.decorView` in `HyprBridgeActivity.kt` to remove the Android keyboard focus yellow outline around the screen.
+- **Launcher & session lifecycle (`scripts/hypr-android`):**
+  - Wraps non-headless sessions in `dbus-launch --exit-with-session` so `qs-native-go` connects over `DBUS_SESSION_BUS_ADDRESS`.
+  - Startup & `EXIT`/`INT`/`TERM`/`HUP` cleanup trap tears down `swaybg`, `quickshell`, `qs-native-go`, `qs-native`, `HyprLauncher`, and runtime sockets.
+- **Desktop config (`~/.config/hypr/hyprland.lua`):**
+  - i3/SwayFX-style `ALT` keybinds, Catppuccin Mocha gradient borders, `gaps_in = 6`, `gaps_out = 12`, `rounding = 24` (matching `qs-dock`), `shadow.enabled = false`.
+  - Static Dual Kawase wallpaper-only blur (`size = 5`, `passes = 2`, `xray = true`, `new_optimizations = true`); `blur = true` (`ignore_alpha = 0.2`) on `qs-bar`/`qs-dock`; `blur = false` on `qs-drawer`/`qs-session`/`qs-backdrop`.
+  - `foot.ini` has `blur=yes` under `[colors-dark]` (required because Hyprland advertises `ext-background-effect-v1`).
+- **Quickshell & Go daemon (`~/.config/quickshell/`, `termux_reinstall/daemons/qs-native-go`):**
+  - Split Quickshell into `wayland.qml` (Sway/SwayFX) and `hyprland.qml` (Hyprland: `hyprctl` actions, `HYPRLAND` badge, QML drawer animations disabled so Hyprland animates `qs-drawer` `slide left` and `qs-session` `slide bottom` on GPU). `launch-wayland.sh` auto-selects based on `HYPRLAND_INSTANCE_SIGNATURE`.
+  - `qs-native-go` (`internal/wlworkspaces/wlworkspaces.go`) now supports Hyprland `.socket.sock` + `.socket2.sock` natively for workspace/window tracking and dispatch.
+  - `quit-wayland.sh` exits Hyprland via `hyprctl dispatch exit`, kills `HyprLauncher`, and force-stops `dev.hyprandroid.bridge`.
 
 ## Gotchas
-- `pkill -f <pattern>` kills your own shell if the pattern is in the command line; use pgrep -x / `[x]` trick.
-- `rish -c 'am force-stop ...'` inside Termux may hit Termux's `am`; check output.
-- Screen sleep => "Timed out waiting for ANativeWindow".
+- **Initial scale = 2 override:** `CAndroidOutput` attaches `ANDROID-1` at `scale = 2` after config load, and `CMonitorRuleManager` treats re-applying `scale = 1` as a no-op; `hyprland.lua` works around this on `hyprland.start` by nudging `1.25 -> 1` via `hyprctl eval`.
+- **`ext-background-effect-v1` + `foot`:** Without `blur=yes` in `~/.config/foot/foot.ini`, `foot` registers an empty blur region and `CWindow::shouldBlur()` returns `false`.
+- **Keyring prompts:** Do not set `XDG_CURRENT_DESKTOP=Hyprland` in `hyprland.lua` — it causes browsers/`agy` to query `gnome-keyring-daemon` via `libsecret`.
+- **APK signing:** CI builds use a fresh debug keystore; reinstall requires `pm uninstall dev.hyprandroid.bridge` before `pm install` and `chmod 444` on `~/.local/hyprland/share/hyprland-android-bridge.apk` (Android 14+ read-only `CLASSPATH`).
+- `pkill -f <pattern>` kills your own shell if the pattern is in the command line; use `pgrep -x` / `[x]` trick.
+- Screen sleep => `"Timed out waiting for ANativeWindow"`.

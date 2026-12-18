@@ -42,10 +42,12 @@ Android SurfaceFlinger (Zero-Copy Direct Presentation)
    ```bash
    ./scripts/build-local.sh ~/projects/hyprland-termux
    ```
-4. **Launch Hyprland:**
+4. **Launch Hyprland (selectable 90 Hz / 60 Hz via `HyprBridgeActivity` / `hypr-android`):**
    ```bash
    ./scripts/hypr-android
    ```
+
+> **Termux integration:** Prebuilt releases, `hypr-android`, and the companion APK are also installed automatically by [`daz-9/termux_reinstall`](https://github.com/daz-9/termux_reinstall) (`python3 configure.py --hyprland`), paired with `hypr/hyprland.lua` and `quickshell/hyprland.qml` from [`daz-9/termux-dotfiles`](https://github.com/daz-9/termux-dotfiles).
 
 ## Testing without taking over the screen
 

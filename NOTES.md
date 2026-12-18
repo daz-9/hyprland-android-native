@@ -1,7 +1,9 @@
 # Session log — 2026-12-18
 
 ## Current State (Working Daily-Driver Stack)
-- **Compositor:** Native Hyprland (`v0.57.0`) running on Android vendor Mali-G68 EGL (`/system/lib64/lib{EGL,GLESv2}.so`) via `CAndroidBackend` (`AQ_BACKEND_ANDROID`) + `dev.hyprandroid.bridge` companion APK on Galaxy Tab S9 FE+ (`SM-X610`, 2560×1600 @ 60 Hz, `scale: 1`).
+- **Compositor:** Native Hyprland (`v0.57.0`) running on Android vendor Mali-G68 EGL (`/system/lib64/lib{EGL,GLESv2}.so`) via `CAndroidBackend` (`AQ_BACKEND_ANDROID`) + `dev.hyprandroid.bridge` companion APK on Galaxy Tab S9 FE+ (`SM-X610`, 2560×1600 @ 90 Hz / 60 Hz selectable, `scale: 1`).
+- **Selectable 90 Hz / 60 Hz refresh rate (`3909fd6`):**
+  - Added selectable 90 Hz / 60 Hz refresh rate support across `HyprBridgeActivity` (`Surface.setFrameRate`), `HyprLauncher`, `CAndroidOutput`, and `scripts/hypr-android`.
 - **Frame pacing & idle CPU fix (`0d2f5ae`, CI run `50182207409` green & installed):**
   - Replaced free-running 60 Hz `timerfd` in `CAndroidBackend` with a one-shot `timerfd` armed on demand by `CAndroidOutput::scheduleFrame()`.
   - Live `ANativeWindow` wakes immediately (`1 ns`) so `eglSwapBuffers()` with `eglSwapInterval(1)` paces directly to SurfaceFlinger VSync without beat-frequency judder; headless pbuffer paces to ~60 Hz from `m_uLastCommitNs`.
@@ -15,8 +17,8 @@
   - i3/SwayFX-style `ALT` keybinds, Catppuccin Mocha gradient borders, `gaps_in = 6`, `gaps_out = 12`, `rounding = 24` (matching `qs-dock`), `shadow.enabled = false`.
   - Static Dual Kawase wallpaper-only blur (`size = 5`, `passes = 2`, `xray = true`, `new_optimizations = true`); `blur = true` (`ignore_alpha = 0.2`) on `qs-bar`/`qs-dock`; `blur = false` on `qs-drawer`/`qs-session`/`qs-backdrop`.
   - `foot.ini` has `blur=yes` under `[colors-dark]` (required because Hyprland advertises `ext-background-effect-v1`).
-- **Quickshell & Go daemon (`~/.config/quickshell/`, `termux_reinstall/daemons/qs-native-go`):**
-  - Split Quickshell into `wayland.qml` (Sway/SwayFX) and `hyprland.qml` (Hyprland: `hyprctl` actions, `HYPRLAND` badge, QML drawer animations disabled so Hyprland animates `qs-drawer` `slide left` and `qs-session` `slide bottom` on GPU). `launch-wayland.sh` auto-selects based on `HYPRLAND_INSTANCE_SIGNATURE`.
+- **Quickshell & Go daemon (`daz-9/termux-dotfiles`, `termux_reinstall/daemons/qs-native-go`):**
+  - Split Quickshell into `wayland.qml` (Sway/SwayFX) and `hyprland.qml` (consolidated 3-`PanelWindow` layout with `HyprlandFocusGrab`, native `Quickshell.Hyprland` IPC, `HYPRLAND` badge, and QML drawer animations disabled so Hyprland animates `qs-drawer` `slide left` and `qs-session` `slide bottom` on GPU). `launch-wayland.sh` auto-selects based on `HYPRLAND_INSTANCE_SIGNATURE`.
   - `qs-native-go` (`internal/wlworkspaces/wlworkspaces.go`) now supports Hyprland `.socket.sock` + `.socket2.sock` natively for workspace/window tracking and dispatch.
   - `quit-wayland.sh` exits Hyprland via `hyprctl dispatch exit`, kills `HyprLauncher`, and force-stops `dev.hyprandroid.bridge`.
 

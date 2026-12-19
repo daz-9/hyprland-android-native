@@ -52,12 +52,14 @@ jobs:
       - name: Upload to latest pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: latest
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/app-debug.apk --clobber
           else
             gh release create "$TAG" dist/app-debug.apk \
+              --target "$GITHUB_SHA" \
               --title "hyprland-android-native (latest)" \
               --notes "Rolling prebuilt ARM64 artifacts (Hyprland, Aquamarine, hyprctl, bridge APK)." \
               --prerelease

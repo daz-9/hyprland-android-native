@@ -55,3 +55,10 @@ Android SurfaceFlinger (Zero-Copy Direct Presentation)
   files (expanding `#include`) and prints driver logs. `LD_LIBRARY_PATH=/system/lib64 shader-check -I <dir> *.frag`
 - `hypr-android --headless`: Hyprland renders into an offscreen pbuffer (`HYPR_ANDROID_WIDTH/HEIGHT`, default 2560x1600);
   no bridge Activity is launched, so `hyprctl`, config reloads and Wayland clients can be tested invisibly.
+
+## License & Attribution
+
+This repository is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+
+- The Android companion bridge (`android-bridge/` / `bridge-native/`) is derived from [`Xtr126/wlroots-android-bridge`](https://github.com/Xtr126/wlroots-android-bridge) (GPL v3).
+- Patches target [`Hyprland`](https://github.com/hyprwm/Hyprland) (BSD 3-Clause, Copyright (c) 2022-2026, vaxerski) and [`aquamarine`](https://github.com/hyprwm/aquamarine) (BSD 3-Clause, Copyright (c) 2024, Hypr Development).

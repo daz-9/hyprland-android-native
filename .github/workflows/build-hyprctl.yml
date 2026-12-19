@@ -131,3 +131,31 @@ jobs:
         with:
           name: hyprctl-aarch64
           path: /tmp/dist/hyprctl
+
+  publish-release:
+    name: Publish rolling release asset
+    needs: build-hyprctl
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: hyprctl-aarch64
+          path: dist
+
+      - name: Upload to latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: latest
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/hyprctl --clobber
+          else
+            gh release create "$TAG" dist/hyprctl \
+              --title "hyprland-android-native (latest)" \
+              --notes "Rolling prebuilt ARM64 artifacts (Hyprland, Aquamarine, hyprctl, bridge APK)." \
+              --prerelease
+          fi

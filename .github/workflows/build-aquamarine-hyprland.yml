@@ -327,3 +327,31 @@ jobs:
           path: |
             /tmp/dist/hyprland-android-native-aarch64.tar.gz
             /tmp/dist/SHA256SUMS
+
+  publish-release:
+    name: Publish rolling release asset
+    needs: build-native
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: hyprland-android-native-aarch64
+          path: dist
+
+      - name: Upload to latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: latest
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/hyprland-android-native-aarch64.tar.gz dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" dist/hyprland-android-native-aarch64.tar.gz dist/SHA256SUMS \
+              --title "hyprland-android-native (latest)" \
+              --notes "Rolling prebuilt ARM64 artifacts (Hyprland, Aquamarine, hyprctl, bridge APK)." \
+              --prerelease
+          fi

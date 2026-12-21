@@ -279,6 +279,13 @@ jobs:
           if [ ! -d /tmp/hyprland-termux/Hyprland/subprojects/udis86 ]; then
             git clone --depth 1 https://github.com/canihavesomecoffee/udis86.git /tmp/hyprland-termux/Hyprland/subprojects/udis86
           fi
+          mkdir -p /tmp/hyprland-termux/Hyprland/src/ahb
+          cp src/ahb/AHBBuffer.hpp src/ahb/AHBBuffer.cpp /tmp/hyprland-termux/Hyprland/src/ahb/
+          /usr/local/bin/wayland-scanner server-header protocols/zwp-ahb-buffer-v1.xml \
+            /tmp/hyprland-termux/Hyprland/src/ahb/zwp-ahb-buffer-v1-server-protocol.h
+          /usr/local/bin/wayland-scanner private-code protocols/zwp-ahb-buffer-v1.xml \
+            /tmp/hyprland-termux/Hyprland/src/ahb/zwp-ahb-buffer-v1-protocol.c
+          python3 scripts/ci/apply-ahb-protocol.py /tmp/hyprland-termux/Hyprland
           HWS_DIR="$(dirname "$(find /usr/local -iname '*hyprwayland-scanner*config*.cmake' | head -n1)")"
           cmake -S /tmp/hyprland-termux/Hyprland -B /tmp/build-hyprland -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=/tmp/termux-ndk.cmake \

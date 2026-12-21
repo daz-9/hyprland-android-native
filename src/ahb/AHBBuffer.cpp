@@ -83,7 +83,7 @@ class CAHBBuffer : public IHLBuffer {
             return;
 
         auto& api = ahbApi();
-        auto* gl  = Render::GL::gl();
+        auto& gl  = Render::GL::gl();
         if (!gl || !api.getClientBuf || !gl->m_proc.eglCreateImageKHR)
             return;
 
@@ -142,9 +142,12 @@ class CAHBBuffer : public IHLBuffer {
     void endDataPtr() override {
         ;
     }
-    bool good() const {
+    bool good() override {
         return m_success;
     }
+
+  public:
+    CHyprSignalListener m_destroyListener;
 
   private:
     void*    m_ahb       = nullptr;
@@ -155,6 +158,8 @@ class CAHBBuffer : public IHLBuffer {
 void handleDestroy(wl_client*, wl_resource* res) {
     wl_resource_destroy(res);
 }
+
+std::vector<SP<CAHBBuffer>> g_liveBuffers;
 
 void handleCreateBuffer(wl_client* client, wl_resource* res, uint32_t id, int32_t width, int32_t height, uint32_t drmFormat, int32_t socketFd) {
     auto& api = ahbApi();
@@ -172,9 +177,14 @@ void handleCreateBuffer(wl_client* client, wl_resource* res, uint32_t id, int32_
         LOG(Log::ERR, "[AHBBuffer] failed to import {}x{} format=0x{:x} AHB", width, height, drmFormat);
         return;
     }
-    buf->m_self = buf;
     if (buf->m_resource)
         buf->m_resource->m_buffer = buf;
+
+    auto* raw = buf.get();
+    buf->m_destroyListener = buf->events.destroy.listen([raw] {
+        std::erase_if(g_liveBuffers, [raw](const SP<CAHBBuffer>& b) { return b.get() == raw; });
+    });
+    g_liveBuffers.push_back(std::move(buf));
 }
 
 void handleSetAcquireFence(wl_client*, wl_resource*, wl_resource*, int32_t syncFd) {
@@ -225,7 +235,7 @@ void drainPendingFences() {
         fds.swap(g_pendingFences);
     }
 
-    auto* gl = Render::GL::gl();
+    auto& gl = Render::GL::gl();
     if (!gl || !gl->m_proc.eglCreateSyncKHR || !gl->m_proc.eglWaitSyncKHR) {
         for (int fd : fds)
             close(fd);

@@ -8,9 +8,35 @@
 #include <vector>
 
 namespace {
-JavaVM*   g_jvm                = nullptr;
-jclass    g_launcherClass      = nullptr;
-jmethodID g_setClipboardMethod = nullptr;
+JavaVM*   g_jvm                     = nullptr;
+jclass    g_launcherClass           = nullptr;
+jmethodID g_setClipboardMethod      = nullptr;
+jmethodID g_finishActivityMethod    = nullptr;
+jmethodID g_openUrlMethod           = nullptr;
+jmethodID g_setRefreshRateMethod    = nullptr;
+jmethodID g_setKeepScreenOnMethod   = nullptr;
+jmethodID g_setPointerCaptureMethod = nullptr;
+
+struct ScopedJniEnv {
+    JNIEnv* env      = nullptr;
+    bool    attached = false;
+    ScopedJniEnv() {
+        if (!g_jvm) return;
+        jint status = g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+        if (status == JNI_EDETACHED) {
+            if (g_jvm->AttachCurrentThread(&env, nullptr) == JNI_OK && env)
+                attached = true;
+            else
+                env = nullptr;
+        } else if (status != JNI_OK) {
+            env = nullptr;
+        }
+    }
+    ~ScopedJniEnv() {
+        if (attached && g_jvm)
+            g_jvm->DetachCurrentThread();
+    }
+};
 } // namespace
 
 extern "C" {
@@ -26,33 +52,77 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         g_launcherClass = static_cast<jclass>(env->NewGlobalRef(localCls));
         g_setClipboardMethod = env->GetStaticMethodID(
             g_launcherClass, "setAndroidClipboard", "(Ljava/lang/String;)V");
+        g_finishActivityMethod = env->GetStaticMethodID(
+            g_launcherClass, "finishActivity", "()V");
+        g_openUrlMethod = env->GetStaticMethodID(
+            g_launcherClass, "openUrl", "(Ljava/lang/String;)V");
+        g_setRefreshRateMethod = env->GetStaticMethodID(
+            g_launcherClass, "setTargetRefreshRate", "(F)V");
+        g_setKeepScreenOnMethod = env->GetStaticMethodID(
+            g_launcherClass, "setKeepScreenOn", "(Z)V");
+        g_setPointerCaptureMethod = env->GetStaticMethodID(
+            g_launcherClass, "setPointerCapture", "(Z)V");
         env->DeleteLocalRef(localCls);
     }
     return JNI_VERSION_1_6;
 }
 
 void hypr_bridge_set_android_clipboard(const char* text) {
-    if (!text || !g_jvm || !g_launcherClass || !g_setClipboardMethod)
+    if (!text || !g_launcherClass || !g_setClipboardMethod)
         return;
-
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    jint status = g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
-    if (status == JNI_EDETACHED) {
-        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env)
-            return;
-        attached = true;
-    } else if (status != JNI_OK || !env) {
+    ScopedJniEnv jni;
+    if (!jni.env)
         return;
-    }
-
-    jstring jText = env->NewStringUTF(text);
+    jstring jText = jni.env->NewStringUTF(text);
     if (jText) {
-        env->CallStaticVoidMethod(g_launcherClass, g_setClipboardMethod, jText);
-        env->DeleteLocalRef(jText);
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_setClipboardMethod, jText);
+        jni.env->DeleteLocalRef(jText);
     }
-    if (attached)
-        g_jvm->DetachCurrentThread();
+}
+
+void hypr_bridge_finish_activity(void) {
+    if (!g_launcherClass || !g_finishActivityMethod)
+        return;
+    ScopedJniEnv jni;
+    if (jni.env)
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_finishActivityMethod);
+}
+
+void hypr_bridge_open_url(const char* url) {
+    if (!url || !*url || !g_launcherClass || !g_openUrlMethod)
+        return;
+    ScopedJniEnv jni;
+    if (!jni.env)
+        return;
+    jstring jUrl = jni.env->NewStringUTF(url);
+    if (jUrl) {
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_openUrlMethod, jUrl);
+        jni.env->DeleteLocalRef(jUrl);
+    }
+}
+
+void hypr_bridge_set_target_refresh_rate(float hz) {
+    if (!g_launcherClass || !g_setRefreshRateMethod)
+        return;
+    ScopedJniEnv jni;
+    if (jni.env)
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_setRefreshRateMethod, static_cast<jfloat>(hz));
+}
+
+void hypr_bridge_set_keep_screen_on(bool keep_on) {
+    if (!g_launcherClass || !g_setKeepScreenOnMethod)
+        return;
+    ScopedJniEnv jni;
+    if (jni.env)
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_setKeepScreenOnMethod, static_cast<jboolean>(keep_on ? JNI_TRUE : JNI_FALSE));
+}
+
+void hypr_bridge_set_pointer_capture(bool captured) {
+    if (!g_launcherClass || !g_setPointerCaptureMethod)
+        return;
+    ScopedJniEnv jni;
+    if (jni.env)
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_setPointerCaptureMethod, static_cast<jboolean>(captured ? JNI_TRUE : JNI_FALSE));
 }
 
 JNIEXPORT void JNICALL

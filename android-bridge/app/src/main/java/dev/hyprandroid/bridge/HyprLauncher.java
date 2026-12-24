@@ -51,6 +51,66 @@ public final class HyprLauncher {
         }
     }
 
+    /** Called from native code (via JNI) to cleanly close HyprBridgeActivity. */
+    public static void finishActivity() {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null) {
+            return;
+        }
+        try {
+            cb.finishActivity();
+        } catch (RemoteException ignored) {
+        }
+    }
+
+    /** Called from native code (via JNI) to open a URL in Android's default browser. */
+    public static void openUrl(String url) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null || url == null || url.isEmpty()) {
+            return;
+        }
+        try {
+            cb.openUrl(url);
+        } catch (RemoteException ignored) {
+        }
+    }
+
+    /** Called from native code (via JNI) to dynamically update the Surface refresh rate. */
+    public static void setTargetRefreshRate(float hz) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null) {
+            return;
+        }
+        try {
+            cb.setTargetRefreshRate(hz);
+        } catch (RemoteException ignored) {
+        }
+    }
+
+    /** Called from native code (via JNI) to toggle FLAG_KEEP_SCREEN_ON. */
+    public static void setKeepScreenOn(boolean keepOn) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null) {
+            return;
+        }
+        try {
+            cb.setKeepScreenOn(keepOn);
+        } catch (RemoteException ignored) {
+        }
+    }
+
+    /** Called from native code (via JNI) to toggle relative pointer capture (API 26+). */
+    public static void setPointerCapture(boolean captured) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null) {
+            return;
+        }
+        try {
+            cb.setPointerCapture(captured);
+        } catch (RemoteException ignored) {
+        }
+    }
+
     public static void main(String[] args) {
         if (args.length < 2) {
             System.err.println("Usage: HyprLauncher <libhypr_android_bridge.so> <libhyprland_entry.so|Hyprland> [args...]");
@@ -136,6 +196,7 @@ public final class HyprLauncher {
 
         Thread compositorThread = new Thread(() -> {
             int rc = nativeRunCompositor(targetPath, hyprArgs);
+            finishActivity();
             System.exit(rc);
         }, "Hyprland-Main");
         compositorThread.start();

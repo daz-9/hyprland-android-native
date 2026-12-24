@@ -103,6 +103,31 @@ uint32_t hypr_bridge_android_key_to_evdev(int32_t android_keycode, int32_t scan_
  */
 void hypr_bridge_set_android_clipboard(const char* text);
 
+/**
+ * Cleanly closes HyprBridgeActivity (finishAndRemoveTask).
+ */
+void hypr_bridge_finish_activity(void);
+
+/**
+ * Opens a URL in Android's default browser / intent handler.
+ */
+void hypr_bridge_open_url(const char* url);
+
+/**
+ * Dynamically updates the Surface target refresh rate (Hz).
+ */
+void hypr_bridge_set_target_refresh_rate(float hz);
+
+/**
+ * Toggles FLAG_KEEP_SCREEN_ON on HyprBridgeActivity.
+ */
+void hypr_bridge_set_keep_screen_on(bool keep_on);
+
+/**
+ * Toggles relative pointer capture on the bridge SurfaceView (API 26+).
+ */
+void hypr_bridge_set_pointer_capture(bool captured);
+
 /* Internal producer entrypoints called by JNI */
 void hypr_bridge_push_surface(ANativeWindow* window, int32_t width, int32_t height, bool is_change);
 void hypr_bridge_push_surface_destroyed(void);

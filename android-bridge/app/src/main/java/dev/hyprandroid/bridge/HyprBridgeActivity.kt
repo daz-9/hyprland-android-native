@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -68,6 +69,52 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
                 try {
                     clipboardManager.setPrimaryClip(ClipData.newPlainText("Hyprland", text))
                 } catch (_: SecurityException) {
+                }
+            }
+        }
+
+        override fun finishActivity() {
+            mainHandler.post {
+                finishAndRemoveTask()
+            }
+        }
+
+        override fun openUrl(url: String?) {
+            if (url.isNullOrBlank()) return
+            mainHandler.post {
+                try {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(viewIntent)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        override fun setTargetRefreshRate(hz: Float) {
+            mainHandler.post {
+                applyRefreshRate(hz)
+            }
+        }
+
+        override fun setKeepScreenOn(keepOn: Boolean) {
+            mainHandler.post {
+                if (keepOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+
+        override fun setPointerCapture(captured: Boolean) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            mainHandler.post {
+                if (captured) {
+                    surfaceView.requestPointerCapture()
+                } else {
+                    surfaceView.releasePointerCapture()
                 }
             }
         }

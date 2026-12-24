@@ -1,6 +1,7 @@
 package dev.hyprandroid.bridge;
 
 import android.view.Surface;
+import dev.hyprandroid.bridge.IHyprBridgeCallback;
 
 interface IHyprSurfaceBridge {
     void onSurfaceCreated(in Surface surface, int width, int height);
@@ -14,6 +15,6 @@ interface IHyprSurfaceBridge {
     oneway void onKeyEvent(int androidKeyCode, int scanCode, boolean pressed, long timeMs);
     oneway void onFocusChanged(boolean focused);
 
-    void registerCallback(in IHyprBridgeCallback callback);
+    void registerCallback(IHyprBridgeCallback callback);
     oneway void onClipboardChanged(String text);
 }

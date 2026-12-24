@@ -3,19 +3,23 @@
 #include <jni.h>
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
+#include <unistd.h>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
 namespace {
-JavaVM*   g_jvm                     = nullptr;
-jclass    g_launcherClass           = nullptr;
-jmethodID g_setClipboardMethod      = nullptr;
-jmethodID g_finishActivityMethod    = nullptr;
-jmethodID g_openUrlMethod           = nullptr;
-jmethodID g_setRefreshRateMethod    = nullptr;
-jmethodID g_setKeepScreenOnMethod   = nullptr;
-jmethodID g_setPointerCaptureMethod = nullptr;
+JavaVM*   g_jvm                       = nullptr;
+jclass    g_launcherClass             = nullptr;
+jmethodID g_setClipboardMethod        = nullptr;
+jmethodID g_setClipboardDataMethod    = nullptr;
+jmethodID g_finishActivityMethod      = nullptr;
+jmethodID g_openUrlMethod             = nullptr;
+jmethodID g_setRefreshRateMethod      = nullptr;
+jmethodID g_setKeepScreenOnMethod     = nullptr;
+jmethodID g_setPointerCaptureMethod   = nullptr;
+jmethodID g_setSoftKeyboardMethod     = nullptr;
 
 struct ScopedJniEnv {
     JNIEnv* env      = nullptr;
@@ -52,6 +56,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         g_launcherClass = static_cast<jclass>(env->NewGlobalRef(localCls));
         g_setClipboardMethod = env->GetStaticMethodID(
             g_launcherClass, "setAndroidClipboard", "(Ljava/lang/String;)V");
+        g_setClipboardDataMethod = env->GetStaticMethodID(
+            g_launcherClass, "setAndroidClipboardData", "(Ljava/lang/String;I)V");
         g_finishActivityMethod = env->GetStaticMethodID(
             g_launcherClass, "finishActivity", "()V");
         g_openUrlMethod = env->GetStaticMethodID(
@@ -62,6 +68,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
             g_launcherClass, "setKeepScreenOn", "(Z)V");
         g_setPointerCaptureMethod = env->GetStaticMethodID(
             g_launcherClass, "setPointerCapture", "(Z)V");
+        g_setSoftKeyboardMethod = env->GetStaticMethodID(
+            g_launcherClass, "setSoftKeyboardVisible", "(Z)V");
         env->DeleteLocalRef(localCls);
     }
     return JNI_VERSION_1_6;
@@ -123,6 +131,34 @@ void hypr_bridge_set_pointer_capture(bool captured) {
     ScopedJniEnv jni;
     if (jni.env)
         jni.env->CallStaticVoidMethod(g_launcherClass, g_setPointerCaptureMethod, static_cast<jboolean>(captured ? JNI_TRUE : JNI_FALSE));
+}
+
+void hypr_bridge_set_soft_keyboard_visible(bool visible) {
+    if (!g_launcherClass || !g_setSoftKeyboardMethod)
+        return;
+    ScopedJniEnv jni;
+    if (jni.env)
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_setSoftKeyboardMethod, static_cast<jboolean>(visible ? JNI_TRUE : JNI_FALSE));
+}
+
+void hypr_bridge_set_android_clipboard_data(const char* mime_type, int fd) {
+    if (!mime_type || fd < 0 || !g_launcherClass || !g_setClipboardDataMethod) {
+        if (fd >= 0)
+            close(fd);
+        return;
+    }
+    ScopedJniEnv jni;
+    if (!jni.env) {
+        close(fd);
+        return;
+    }
+    jstring jMime = jni.env->NewStringUTF(mime_type);
+    if (jMime) {
+        jni.env->CallStaticVoidMethod(g_launcherClass, g_setClipboardDataMethod, jMime, static_cast<jint>(fd));
+        jni.env->DeleteLocalRef(jMime);
+    } else {
+        close(fd);
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -236,6 +272,64 @@ Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnClipboardChanged(
         return;
     hypr_bridge_push_clipboard(cStr);
     env->ReleaseStringUTFChars(jText, cStr);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnClipboardData(
+    JNIEnv*, jclass, jstring, jint fd) {
+    // Rich fd detached by Java; close until Wayland image clipboard sink is attached.
+    if (fd >= 0)
+        close(fd);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnPointerMotionRelative(
+    JNIEnv*, jclass, jfloat dx, jfloat dy, jlong timeMs) {
+    hypr_bridge_event_t ev{};
+    ev.type              = HYPR_BRIDGE_EV_POINTER_MOTION_REL;
+    ev.time_ms           = static_cast<uint32_t>(timeMs);
+    ev.data.rel_motion.dx = dx;
+    ev.data.rel_motion.dy = dy;
+    hypr_bridge_push_event(&ev);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnStylusEvent(
+    JNIEnv*, jclass, jint action, jint toolType, jfloat x, jfloat y, jfloat pressure, jfloat tiltX, jfloat tiltY, jint buttons, jlong timeMs) {
+    hypr_bridge_event_t ev{};
+    ev.type                   = HYPR_BRIDGE_EV_STYLUS;
+    ev.time_ms                = static_cast<uint32_t>(timeMs);
+    ev.data.stylus.action     = action;
+    ev.data.stylus.tool_type  = toolType;
+    ev.data.stylus.x          = x;
+    ev.data.stylus.y          = y;
+    ev.data.stylus.pressure   = pressure;
+    ev.data.stylus.tilt_x     = tiltX;
+    ev.data.stylus.tilt_y     = tiltY;
+    ev.data.stylus.buttons    = static_cast<uint32_t>(buttons);
+    hypr_bridge_push_event(&ev);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnCommitText(
+    JNIEnv* env, jclass, jstring jText) {
+    if (!jText)
+        return;
+    const char* cStr = env->GetStringUTFChars(jText, nullptr);
+    if (!cStr)
+        return;
+    fprintf(stderr, "[hypr-bridge] IME commitText (%zu bytes)\n", strlen(cStr));
+    env->ReleaseStringUTFChars(jText, cStr);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnDeleteSurrounding(
+    JNIEnv*, jclass, jint beforeLength, jint afterLength) {
+    hypr_bridge_event_t ev{};
+    ev.type                         = HYPR_BRIDGE_EV_IME_DELETE;
+    ev.data.ime_delete.before_length = beforeLength;
+    ev.data.ime_delete.after_length  = afterLength;
+    hypr_bridge_push_event(&ev);
 }
 
 JNIEXPORT jint JNICALL

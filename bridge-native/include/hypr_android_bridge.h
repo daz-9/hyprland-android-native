@@ -20,6 +20,9 @@ typedef enum {
     HYPR_BRIDGE_EV_POINTER_SCROLL,
     HYPR_BRIDGE_EV_KEY,
     HYPR_BRIDGE_EV_FOCUS,
+    HYPR_BRIDGE_EV_POINTER_MOTION_REL,
+    HYPR_BRIDGE_EV_STYLUS,
+    HYPR_BRIDGE_EV_IME_DELETE,
 } hypr_bridge_event_type_t;
 
 typedef enum {
@@ -62,6 +65,24 @@ typedef struct {
         struct {
             bool focused;
         } focus;
+        struct {
+            float dx;
+            float dy;
+        } rel_motion;
+        struct {
+            int32_t  action;
+            int32_t  tool_type;
+            float    x;
+            float    y;
+            float    pressure;
+            float    tilt_x;
+            float    tilt_y;
+            uint32_t buttons;
+        } stylus;
+        struct {
+            int32_t before_length;
+            int32_t after_length;
+        } ime_delete;
     } data;
 } hypr_bridge_event_t;
 
@@ -127,6 +148,16 @@ void hypr_bridge_set_keep_screen_on(bool keep_on);
  * Toggles relative pointer capture on the bridge SurfaceView (API 26+).
  */
 void hypr_bridge_set_pointer_capture(bool captured);
+
+/**
+ * Shows or hides Android's soft keyboard (IME) on the bridge SurfaceView.
+ */
+void hypr_bridge_set_soft_keyboard_visible(bool visible);
+
+/**
+ * Sends rich clipboard data (e.g. image/png) from Wayland to Android using an owned fd.
+ */
+void hypr_bridge_set_android_clipboard_data(const char* mime_type, int fd);
 
 /* Internal producer entrypoints called by JNI */
 void hypr_bridge_push_surface(ANativeWindow* window, int32_t width, int32_t height, bool is_change);

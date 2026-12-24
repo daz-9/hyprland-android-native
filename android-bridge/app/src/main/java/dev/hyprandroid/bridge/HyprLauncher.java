@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.view.Surface;
 
@@ -37,6 +38,11 @@ public final class HyprLauncher {
     private static native void nativeOnKeyEvent(int androidKeyCode, int scanCode, boolean pressed, long timeMs);
     private static native void nativeOnFocusChanged(boolean focused);
     private static native void nativeOnClipboardChanged(String text);
+    private static native void nativeOnClipboardData(String mimeType, int fd);
+    private static native void nativeOnPointerMotionRelative(float dx, float dy, long timeMs);
+    private static native void nativeOnStylusEvent(int action, int toolType, float x, float y, float pressure, float tiltX, float tiltY, int buttons, long timeMs);
+    private static native void nativeOnCommitText(String text);
+    private static native void nativeOnDeleteSurrounding(int beforeLength, int afterLength);
     private static native int nativeRunCompositor(String hyprlandLibOrBin, String[] args);
 
     /** Called from native code (via JNI) to push Wayland clipboard text to Android. */
@@ -111,6 +117,30 @@ public final class HyprLauncher {
         }
     }
 
+    /** Called from native code (via JNI) to show or hide Android's soft keyboard. */
+    public static void setSoftKeyboardVisible(boolean visible) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null) {
+            return;
+        }
+        try {
+            cb.setSoftKeyboardVisible(visible);
+        } catch (RemoteException ignored) {
+        }
+    }
+
+    /** Called from native code (via JNI) to send rich clipboard bytes via ParcelFileDescriptor. */
+    public static void setAndroidClipboardData(String mimeType, int fd) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null || mimeType == null || fd < 0) {
+            return;
+        }
+        try (ParcelFileDescriptor pfd = ParcelFileDescriptor.adoptFd(fd)) {
+            cb.setClipboardData(mimeType, pfd);
+        } catch (Exception ignored) {
+        }
+    }
+
     public static void main(String[] args) {
         if (args.length < 2) {
             System.err.println("Usage: HyprLauncher <libhypr_android_bridge.so> <libhyprland_entry.so|Hyprland> [args...]");
@@ -182,6 +212,34 @@ public final class HyprLauncher {
             @Override
             public void onClipboardChanged(String text) {
                 nativeOnClipboardChanged(text);
+            }
+
+            @Override
+            public void onClipboardData(String mimeType, ParcelFileDescriptor pfd) {
+                if (mimeType == null || pfd == null) {
+                    return;
+                }
+                nativeOnClipboardData(mimeType, pfd.detachFd());
+            }
+
+            @Override
+            public void onPointerMotionRelative(float dx, float dy, long timeMs) {
+                nativeOnPointerMotionRelative(dx, dy, timeMs);
+            }
+
+            @Override
+            public void onStylusEvent(int action, int toolType, float x, float y, float pressure, float tiltX, float tiltY, int buttons, long timeMs) {
+                nativeOnStylusEvent(action, toolType, x, y, pressure, tiltX, tiltY, buttons, timeMs);
+            }
+
+            @Override
+            public void onCommitText(String text) {
+                nativeOnCommitText(text);
+            }
+
+            @Override
+            public void onDeleteSurrounding(int beforeLength, int afterLength) {
+                nativeOnDeleteSurrounding(beforeLength, afterLength);
             }
         };
 

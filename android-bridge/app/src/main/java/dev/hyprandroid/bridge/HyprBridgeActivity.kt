@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -20,6 +21,12 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import kotlin.math.cos
+import kotlin.math.sin
 
 class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
 
@@ -40,9 +47,49 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
         private const val TOUCH_UP = 1
         private const val TOUCH_MOVE = 2
         private const val TOUCH_CANCEL = 3
+
+        // Stylus actions matching hypr_android_bridge.h
+        private const val STYLUS_DOWN = 0
+        private const val STYLUS_UP = 1
+        private const val STYLUS_MOVE = 2
+        private const val STYLUS_HOVER = 3
+        private const val STYLUS_CANCEL = 4
+
+        private const val STYLUS_TOOL_PEN = 1
+        private const val STYLUS_TOOL_ERASER = 2
+    }
+
+    private inner class HyprSurfaceView(context: Context) : SurfaceView(context) {
+        override fun onCheckIsTextEditor(): Boolean = true
+
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+            outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+            return object : BaseInputConnection(this, false) {
+                override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    val s = text?.toString()
+                    if (!s.isNullOrEmpty()) {
+                        try {
+                            bridge?.onCommitText(s)
+                        } catch (_: RemoteException) {
+                        }
+                    }
+                    return true
+                }
+
+                override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                    try {
+                        bridge?.onDeleteSurrounding(beforeLength, afterLength)
+                    } catch (_: RemoteException) {
+                    }
+                    return true
+                }
+            }
+        }
     }
 
     private lateinit var surfaceView: SurfaceView
+    private lateinit var inputMethodManager: InputMethodManager
     private var bridge: IHyprSurfaceBridge? = null
     private var lastMouseButtons: Int = 0
     private var surfaceReady = false
@@ -70,6 +117,14 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
                     clipboardManager.setPrimaryClip(ClipData.newPlainText("Hyprland", text))
                 } catch (_: SecurityException) {
                 }
+            }
+        }
+
+        override fun setClipboardData(mimeType: String?, pfd: ParcelFileDescriptor?) {
+            // Close the descriptor cleanly until rich Android cache URI provider is wired.
+            try {
+                pfd?.close()
+            } catch (_: Exception) {
             }
         }
 
@@ -118,18 +173,33 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
         }
+
+        override fun setSoftKeyboardVisible(visible: Boolean) {
+            mainHandler.post {
+                if (visible) {
+                    surfaceView.requestFocus()
+                    inputMethodManager.showSoftInput(surfaceView, InputMethodManager.SHOW_IMPLICIT)
+                } else {
+                    inputMethodManager.hideSoftInputFromWindow(surfaceView.windowToken, 0)
+                }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        inputMethodManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        surfaceView = SurfaceView(this).apply {
+        surfaceView = HyprSurfaceView(this).apply {
             isFocusable = true
             isFocusableInTouchMode = true
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 defaultFocusHighlightEnabled = false
+                setOnCapturedPointerListener { _, event ->
+                    handleCapturedPointerEvent(event)
+                }
             }
             holder.addCallback(this@HyprBridgeActivity)
         }
@@ -194,19 +264,93 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
 
     private fun pushAndroidClipboardIfChanged() {
         val b = bridge ?: return
-        val text = try {
-            val clip = clipboardManager.primaryClip ?: return
-            if (clip.itemCount <= 0) return
-            clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+        val clip = try {
+            clipboardManager.primaryClip ?: return
         } catch (_: SecurityException) {
             return
         }
+        if (clip.itemCount <= 0) return
+        val item = clip.getItemAt(0)
+
+        // Rich image clipboard via ParcelFileDescriptor pipe (bypasses 1 MB Binder cap)
+        val uri = item.uri
+        if (uri != null) {
+            val mime = contentResolver.getType(uri)
+            if (mime != null && mime.startsWith("image/")) {
+                Thread {
+                    try {
+                        val pipe = ParcelFileDescriptor.createPipe()
+                        val readFd = pipe[0]
+                        val writeFd = pipe[1]
+                        b.onClipboardData(mime, readFd)
+                        try {
+                            readFd.close()
+                        } catch (_: Exception) {
+                        }
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            ParcelFileDescriptor.AutoCloseOutputStream(writeFd).use { output ->
+                                input.copyTo(output)
+                            }
+                        } ?: writeFd.close()
+                    } catch (_: Exception) {
+                    }
+                }.start()
+                return
+            }
+        }
+
+        val text = item.coerceToText(this)?.toString() ?: return
         if (text.isEmpty() || text == lastSyncedClip) return
         lastSyncedClip = text
         try {
             b.onClipboardChanged(text)
         } catch (_: RemoteException) {
         }
+    }
+
+    private fun handleCapturedPointerEvent(event: MotionEvent): Boolean {
+        val b = bridge ?: return false
+        val timeMs = event.eventTime
+        return try {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    b.onPointerMotionRelative(event.x, event.y, timeMs)
+                    true
+                }
+                MotionEvent.ACTION_SCROLL -> {
+                    val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                    b.onPointerScroll(hScroll, vScroll, timeMs)
+                    true
+                }
+                MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> {
+                    syncMouseButtons(b, event.buttonState, timeMs)
+                    true
+                }
+                else -> false
+            }
+        } catch (_: RemoteException) {
+            false
+        }
+    }
+
+    private fun forwardStylusEvent(b: IHyprSurfaceBridge, event: MotionEvent, action: Int, idx: Int) {
+        val tool = if (event.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER) STYLUS_TOOL_ERASER else STYLUS_TOOL_PEN
+        val tiltRad = event.getAxisValue(MotionEvent.AXIS_TILT, idx).toDouble()
+        val orientRad = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, idx).toDouble()
+        val tiltX = Math.toDegrees(tiltRad * sin(orientRad)).toFloat()
+        val tiltY = Math.toDegrees(tiltRad * cos(orientRad)).toFloat()
+        b.onStylusEvent(
+            action,
+            tool,
+            event.getX(idx),
+            event.getY(idx),
+            event.getPressure(idx),
+            tiltX,
+            tiltY,
+            event.buttonState,
+            event.eventTime
+        )
     }
 
     private fun attachBridgeFromIntent(intent: Intent?) {
@@ -297,10 +441,24 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         val b = bridge ?: return super.onGenericMotionEvent(event)
+        val timeMs = event.eventTime
+        if (event.pointerCount > 0) {
+            val tt = event.getToolType(0)
+            if (tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER) {
+                try {
+                    if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE ||
+                        event.actionMasked == MotionEvent.ACTION_HOVER_ENTER
+                    ) {
+                        forwardStylusEvent(b, event, STYLUS_HOVER, 0)
+                        return true
+                    }
+                } catch (_: RemoteException) {
+                }
+            }
+        }
         val isPointer = (event.source and InputDevice.SOURCE_CLASS_POINTER) != 0
         if (!isPointer) return super.onGenericMotionEvent(event)
 
-        val timeMs = event.eventTime
         try {
             when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> {
@@ -326,12 +484,25 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val b = bridge ?: return super.onTouchEvent(event)
         val timeMs = event.eventTime
-        val isMouse = event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+        val toolType = event.getToolType(0)
+        val isMouse = toolType == MotionEvent.TOOL_TYPE_MOUSE
+        val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
 
         try {
             if (isMouse) {
                 b.onPointerMotion(event.x, event.y, timeMs)
                 syncMouseButtons(b, event.buttonState, timeMs)
+                return true
+            }
+            if (isStylus) {
+                val action = when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> STYLUS_DOWN
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> STYLUS_UP
+                    MotionEvent.ACTION_MOVE -> STYLUS_MOVE
+                    MotionEvent.ACTION_CANCEL -> STYLUS_CANCEL
+                    else -> return true
+                }
+                forwardStylusEvent(b, event, action, event.actionIndex)
                 return true
             }
 

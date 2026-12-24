@@ -13,4 +13,7 @@ interface IHyprSurfaceBridge {
     oneway void onPointerScroll(float hScroll, float vScroll, long timeMs);
     oneway void onKeyEvent(int androidKeyCode, int scanCode, boolean pressed, long timeMs);
     oneway void onFocusChanged(boolean focused);
+
+    void registerCallback(in IHyprBridgeCallback callback);
+    oneway void onClipboardChanged(String text);
 }

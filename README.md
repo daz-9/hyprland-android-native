@@ -56,6 +56,15 @@ Android SurfaceFlinger (Zero-Copy Direct Presentation)
 - `hypr-android --headless`: Hyprland renders into an offscreen pbuffer (`HYPR_ANDROID_WIDTH/HEIGHT`, default 2560x1600);
   no bridge Activity is launched, so `hyprctl`, config reloads and Wayland clients can be tested invisibly.
 
+## Planned Features
+
+- **Native Android ↔ Wayland Clipboard Bridge (Bidirectional AIDL/Binder):**
+  Currently, clipboard sync uses a lightweight user-space script (`~/.local/bin/hypr-android-clipboard-sync`) bridging `wl-copy`/`wl-paste` with `termux-clipboard-get`/`termux-clipboard-set` (text-only, polling Android).
+  The planned native replacement will eliminate polling and `termux-api` dependency by wiring Android's `ClipboardManager` directly into the companion bridge:
+  - **Android → Wayland:** Read `ClipboardManager.primaryClip` in `HyprBridgeActivity.onWindowFocusChanged(true)` (allowed on Android 10+ for focused foreground apps) and forward it via a new `oneway void onClipboardChanged(String text)` (or `byte[]` + MIME type) method in `IHyprSurfaceBridge.aidl` → `HyprLauncher` → JNI → `hypr_android_bridge.h`.
+  - **Wayland → Android:** Turn the bridge bidirectional by passing a small callback AIDL from `HyprBridgeActivity` to `HyprLauncher` that invokes `ClipboardManager.setPrimaryClip` on the Activity UI thread, driven by Wayland selection changes with an echo/hash guard to prevent feedback loops.
+  - **Optional follow-ups:** Rich MIME / image clipboard support and built-in selection persistence (or pairing with `cliphist` / `wl-clip-persist`).
+
 ## License & Attribution
 
 This repository is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).

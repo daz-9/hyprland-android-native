@@ -1,9 +1,14 @@
 package dev.hyprandroid.bridge
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.RemoteException
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -43,9 +48,34 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
     private var surfaceWidth = 0
     private var surfaceHeight = 0
     private var targetHz: Float = 90f
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var clipboardManager: ClipboardManager
+    private var lastSyncedClip: String? = null
+    private var hasWindowFocus = false
+
+    private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (hasWindowFocus) {
+            pushAndroidClipboardIfChanged()
+        }
+    }
+
+    private val callbackStub = object : IHyprBridgeCallback.Stub() {
+        override fun setClipboardText(text: String?) {
+            if (text == null) return
+            mainHandler.post {
+                if (text == lastSyncedClip) return@post
+                lastSyncedClip = text
+                try {
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText("Hyprland", text))
+                } catch (_: SecurityException) {
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         surfaceView = SurfaceView(this).apply {
@@ -105,15 +135,49 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        clipboardManager.addPrimaryClipChangedListener(clipChangedListener)
+    }
+
+    override fun onPause() {
+        clipboardManager.removePrimaryClipChangedListener(clipChangedListener)
+        super.onPause()
+    }
+
+    private fun pushAndroidClipboardIfChanged() {
+        val b = bridge ?: return
+        val text = try {
+            val clip = clipboardManager.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+        } catch (_: SecurityException) {
+            return
+        }
+        if (text.isEmpty() || text == lastSyncedClip) return
+        lastSyncedClip = text
+        try {
+            b.onClipboardChanged(text)
+        } catch (_: RemoteException) {
+        }
+    }
+
     private fun attachBridgeFromIntent(intent: Intent?) {
         val bundle = intent?.getBundleExtra(EXTRA_BRIDGE_BUNDLE) ?: return
         val binder = bundle.getBinder(EXTRA_BRIDGE_BINDER) ?: return
         bridge = IHyprSurfaceBridge.Stub.asInterface(binder)
+        try {
+            bridge?.registerCallback(callbackStub)
+        } catch (_: RemoteException) {
+        }
         if (surfaceReady && surfaceWidth > 0 && surfaceHeight > 0) {
             try {
                 bridge?.onSurfaceCreated(surfaceView.holder.surface, surfaceWidth, surfaceHeight)
             } catch (_: RemoteException) {
             }
+        }
+        if (hasWindowFocus) {
+            pushAndroidClipboardIfChanged()
         }
     }
 
@@ -140,8 +204,10 @@ class HyprBridgeActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        hasWindowFocus = hasFocus
         if (hasFocus) {
             enterImmersiveMode()
+            pushAndroidClipboardIfChanged()
         }
         try {
             bridge?.onFocusChanged(hasFocus)

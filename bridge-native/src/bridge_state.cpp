@@ -2,10 +2,21 @@
 
 #include <android/native_window.h>
 #include <sys/eventfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <cstdio>
 #include <mutex>
 #include <condition_variable>
 #include <deque>
+#include <string>
+#include <thread>
+#include <vector>
+#include <algorithm>
 #include <chrono>
 #include <linux/input-event-codes.h>
 
@@ -47,6 +58,153 @@ struct BridgeState {
 BridgeState& state() {
     static BridgeState s;
     return s;
+}
+
+constexpr uint32_t kMaxClipBytes = 4 * 1024 * 1024; // 4 MiB safety cap
+
+struct ClipServer {
+    std::mutex       mtx;
+    bool             started = false;
+    std::vector<int> clients;
+    std::string      lastFromAndroid;
+};
+
+ClipServer& clipState() {
+    static ClipServer cs;
+    return cs;
+}
+
+bool writeAll(int fd, const void* buf, size_t n) {
+    const auto* p = static_cast<const uint8_t*>(buf);
+    while (n > 0) {
+        ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
+        if (w <= 0)
+            return false;
+        p += w;
+        n -= static_cast<size_t>(w);
+    }
+    return true;
+}
+
+bool readAll(int fd, void* buf, size_t n) {
+    auto* p = static_cast<uint8_t*>(buf);
+    while (n > 0) {
+        ssize_t r = recv(fd, p, n, 0);
+        if (r <= 0)
+            return false;
+        p += r;
+        n -= static_cast<size_t>(r);
+    }
+    return true;
+}
+
+bool sendFrame(int fd, const std::string& text) {
+    if (text.size() > kMaxClipBytes)
+        return false;
+    uint32_t len = static_cast<uint32_t>(text.size());
+    uint8_t hdr[4] = {
+        static_cast<uint8_t>(len & 0xFF),
+        static_cast<uint8_t>((len >> 8) & 0xFF),
+        static_cast<uint8_t>((len >> 16) & 0xFF),
+        static_cast<uint8_t>((len >> 24) & 0xFF),
+    };
+    return writeAll(fd, hdr, sizeof(hdr)) && (len == 0 || writeAll(fd, text.data(), len));
+}
+
+void broadcastToClients(const std::string& text) {
+    auto& cs = clipState();
+    std::lock_guard<std::mutex> lock(cs.mtx);
+    cs.lastFromAndroid = text;
+    std::vector<int> alive;
+    alive.reserve(cs.clients.size());
+    for (int cfd : cs.clients) {
+        if (sendFrame(cfd, text)) {
+            alive.push_back(cfd);
+        } else {
+            close(cfd);
+        }
+    }
+    cs.clients.swap(alive);
+}
+
+void handleClipClient(int cfd) {
+    // Replay the latest Android clipboard text to newly connected clients.
+    {
+        auto& cs = clipState();
+        std::lock_guard<std::mutex> lock(cs.mtx);
+        if (!cs.lastFromAndroid.empty()) {
+            if (!sendFrame(cfd, cs.lastFromAndroid)) {
+                close(cfd);
+                return;
+            }
+        }
+        cs.clients.push_back(cfd);
+    }
+
+    uint8_t hdr[4];
+    std::string payload;
+    while (readAll(cfd, hdr, sizeof(hdr))) {
+        uint32_t len = static_cast<uint32_t>(hdr[0]) |
+                       (static_cast<uint32_t>(hdr[1]) << 8) |
+                       (static_cast<uint32_t>(hdr[2]) << 16) |
+                       (static_cast<uint32_t>(hdr[3]) << 24);
+        if (len > kMaxClipBytes)
+            break;
+        payload.resize(len);
+        if (len > 0 && !readAll(cfd, payload.data(), len))
+            break;
+        if (!payload.empty())
+            hypr_bridge_set_android_clipboard(payload.c_str());
+    }
+
+    {
+        auto& cs = clipState();
+        std::lock_guard<std::mutex> lock(cs.mtx);
+        auto it = std::find(cs.clients.begin(), cs.clients.end(), cfd);
+        if (it != cs.clients.end())
+            cs.clients.erase(it);
+    }
+    close(cfd);
+}
+
+void runClipServer() {
+    const char* rt = std::getenv("XDG_RUNTIME_DIR");
+    if (!rt || !*rt)
+        return;
+
+    std::string sockPath = std::string(rt) + "/hypr-clipboard.sock";
+    if (sockPath.size() >= sizeof(sockaddr_un::sun_path)) {
+        fprintf(stderr, "[hypr-bridge] clipboard socket path too long: %s\n", sockPath.c_str());
+        return;
+    }
+
+    unlink(sockPath.c_str());
+    int sfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (sfd < 0)
+        return;
+
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::strncpy(addr.sun_path, sockPath.c_str(), sizeof(addr.sun_path) - 1);
+
+    if (bind(sfd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 ||
+        listen(sfd, 4) < 0) {
+        close(sfd);
+        return;
+    }
+    chmod(sockPath.c_str(), 0600);
+
+    for (;;) {
+        int cfd = accept(sfd, nullptr, nullptr);
+        if (cfd < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        std::thread(handleClipClient, cfd).detach();
+    }
+    close(sfd);
+    unlink(sockPath.c_str());
 }
 
 } // namespace
@@ -137,6 +295,21 @@ void hypr_bridge_push_event(const hypr_bridge_event_t* ev) {
         }
     }
     s.signalFD();
+}
+
+void hypr_bridge_push_clipboard(const char* text) {
+    if (!text || !*text)
+        return;
+    broadcastToClients(text);
+}
+
+void hypr_bridge_start_clipboard_server(void) {
+    auto& cs = clipState();
+    std::lock_guard<std::mutex> lock(cs.mtx);
+    if (cs.started)
+        return;
+    cs.started = true;
+    std::thread(runClipServer).detach();
 }
 
 bool hypr_bridge_poll_event(hypr_bridge_event_t* out_ev) {

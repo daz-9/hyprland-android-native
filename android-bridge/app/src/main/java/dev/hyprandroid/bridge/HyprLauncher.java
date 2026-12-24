@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.RemoteException;
 import android.view.Surface;
 
 import java.lang.reflect.Method;
@@ -24,6 +25,8 @@ import java.lang.reflect.Method;
  */
 public final class HyprLauncher {
 
+    private static volatile IHyprBridgeCallback sCallback;
+
     private static native void nativeOnSurfaceCreated(Surface surface, int width, int height);
     private static native void nativeOnSurfaceChanged(Surface surface, int width, int height);
     private static native void nativeOnSurfaceDestroyed();
@@ -33,7 +36,20 @@ public final class HyprLauncher {
     private static native void nativeOnPointerScroll(float hScroll, float vScroll, long timeMs);
     private static native void nativeOnKeyEvent(int androidKeyCode, int scanCode, boolean pressed, long timeMs);
     private static native void nativeOnFocusChanged(boolean focused);
+    private static native void nativeOnClipboardChanged(String text);
     private static native int nativeRunCompositor(String hyprlandLibOrBin, String[] args);
+
+    /** Called from native code (via JNI) to push Wayland clipboard text to Android. */
+    public static void setAndroidClipboard(String text) {
+        IHyprBridgeCallback cb = sCallback;
+        if (cb == null || text == null) {
+            return;
+        }
+        try {
+            cb.setClipboardText(text);
+        } catch (RemoteException ignored) {
+        }
+    }
 
     public static void main(String[] args) {
         if (args.length < 2) {
@@ -96,6 +112,16 @@ public final class HyprLauncher {
             @Override
             public void onFocusChanged(boolean focused) {
                 nativeOnFocusChanged(focused);
+            }
+
+            @Override
+            public void registerCallback(IHyprBridgeCallback callback) {
+                sCallback = callback;
+            }
+
+            @Override
+            public void onClipboardChanged(String text) {
+                nativeOnClipboardChanged(text);
             }
         };
 

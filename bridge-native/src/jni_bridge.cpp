@@ -7,7 +7,53 @@
 #include <string>
 #include <vector>
 
+namespace {
+JavaVM*   g_jvm                = nullptr;
+jclass    g_launcherClass      = nullptr;
+jmethodID g_setClipboardMethod = nullptr;
+} // namespace
+
 extern "C" {
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    g_jvm = vm;
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env)
+        return JNI_VERSION_1_6;
+
+    jclass localCls = env->FindClass("dev/hyprandroid/bridge/HyprLauncher");
+    if (localCls) {
+        g_launcherClass = static_cast<jclass>(env->NewGlobalRef(localCls));
+        g_setClipboardMethod = env->GetStaticMethodID(
+            g_launcherClass, "setAndroidClipboard", "(Ljava/lang/String;)V");
+        env->DeleteLocalRef(localCls);
+    }
+    return JNI_VERSION_1_6;
+}
+
+void hypr_bridge_set_android_clipboard(const char* text) {
+    if (!text || !g_jvm || !g_launcherClass || !g_setClipboardMethod)
+        return;
+
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    jint status = g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env)
+            return;
+        attached = true;
+    } else if (status != JNI_OK || !env) {
+        return;
+    }
+
+    jstring jText = env->NewStringUTF(text);
+    if (jText) {
+        env->CallStaticVoidMethod(g_launcherClass, g_setClipboardMethod, jText);
+        env->DeleteLocalRef(jText);
+    }
+    if (attached)
+        g_jvm->DetachCurrentThread();
+}
 
 JNIEXPORT void JNICALL
 Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnSurfaceCreated(
@@ -110,9 +156,22 @@ Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnFocusChanged(
     hypr_bridge_push_event(&ev);
 }
 
+JNIEXPORT void JNICALL
+Java_dev_hyprandroid_bridge_HyprLauncher_nativeOnClipboardChanged(
+    JNIEnv* env, jclass, jstring jText) {
+    if (!jText)
+        return;
+    const char* cStr = env->GetStringUTFChars(jText, nullptr);
+    if (!cStr)
+        return;
+    hypr_bridge_push_clipboard(cStr);
+    env->ReleaseStringUTFChars(jText, cStr);
+}
+
 JNIEXPORT jint JNICALL
 Java_dev_hyprandroid_bridge_HyprLauncher_nativeRunCompositor(
     JNIEnv* env, jclass, jstring jTargetPath, jobjectArray jArgs) {
+    hypr_bridge_start_clipboard_server();
     const char* targetPath = env->GetStringUTFChars(jTargetPath, nullptr);
     if (!targetPath)
         return 1;

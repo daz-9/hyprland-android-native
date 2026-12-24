@@ -98,10 +98,17 @@ bool hypr_bridge_poll_event(hypr_bridge_event_t* out_ev);
  */
 uint32_t hypr_bridge_android_key_to_evdev(int32_t android_keycode, int32_t scan_code);
 
+/**
+ * Pushes UTF-8 clipboard text from Wayland to Android via the companion bridge callback.
+ */
+void hypr_bridge_set_android_clipboard(const char* text);
+
 /* Internal producer entrypoints called by JNI */
 void hypr_bridge_push_surface(ANativeWindow* window, int32_t width, int32_t height, bool is_change);
 void hypr_bridge_push_surface_destroyed(void);
 void hypr_bridge_push_event(const hypr_bridge_event_t* ev);
+void hypr_bridge_push_clipboard(const char* text);
+void hypr_bridge_start_clipboard_server(void);
 
 #ifdef __cplusplus
 }

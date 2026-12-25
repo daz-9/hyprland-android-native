@@ -22,10 +22,13 @@
   - `qs-native-go` (`internal/wlworkspaces/wlworkspaces.go`) now supports Hyprland `.socket.sock` + `.socket2.sock` natively for workspace/window tracking and dispatch.
   - `quit-wayland.sh` exits Hyprland via `hyprctl dispatch exit`, kills `HyprLauncher`, and force-stops `dev.hyprandroid.bridge`.
 
+## Updates (2026-12-22)
+- **Zero-copy `zwp_ahb_buffer_v1` + `set_acquire_fence` live:** PanVK Wayland WSI clients now share zero-copy `AHardwareBuffer` swapchain images with vendor-EGL `hyprland-android-native` using real `mali-mali.timeline` `sync_file` acquire fences (`eglWaitSyncKHR`). Verified with `vkcube --wsi wayland --c 120` (**`5.201 s / 23.1 FPS`**, `+26%` over `wl_shm` `18.3 FPS`). See `~/projects/termux-panvk-wayland/docs/ZWP_AHB_BUFFER_V1.md`.
+
 ## Gotchas
 - **Initial scale = 2 override:** `CAndroidOutput` attaches `ANDROID-1` at `scale = 2` after config load, and `CMonitorRuleManager` treats re-applying `scale = 1` as a no-op; `hyprland.lua` works around this on `hyprland.start` by nudging `1.25 -> 1` via `hyprctl eval`.
 - **`ext-background-effect-v1` + `foot`:** Without `blur=yes` in `~/.config/foot/foot.ini`, `foot` registers an empty blur region and `CWindow::shouldBlur()` returns `false`.
 - **Keyring prompts:** Do not set `XDG_CURRENT_DESKTOP=Hyprland` in `hyprland.lua` — it causes browsers/`agy` to query `gnome-keyring-daemon` via `libsecret`.
-- **APK signing:** CI builds use a fresh debug keystore; reinstall requires `pm uninstall dev.hyprandroid.bridge` before `pm install` and `chmod 444` on `~/.local/hyprland/share/hyprland-android-bridge.apk` (Android 14+ read-only `CLASSPATH`).
+- **APK signing:** If a CI workflow uses a fresh ephemeral debug keystore, reinstalling requires `pm uninstall dev.hyprandroid.bridge` before `pm install`. Prefer wiring a persistent keystore secret (`ANDROID_DEBUG_KEYSTORE_B64`) so updates can use `pm install -r` in place (see `android-ci-install` skill). Always keep `chmod 444` on `~/.local/hyprland/share/hyprland-android-bridge.apk` (Android 14+ read-only `CLASSPATH`).
 - `pkill -f <pattern>` kills your own shell if the pattern is in the command line; use `pgrep -x` / `[x]` trick.
 - Screen sleep => `"Timed out waiting for ANativeWindow"`.

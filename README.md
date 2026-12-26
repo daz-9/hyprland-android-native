@@ -69,5 +69,6 @@ Android SurfaceFlinger (Zero-Copy Direct Presentation)
 
 This repository is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
 
-- The Android companion bridge (`android-bridge/` / `bridge-native/`) is derived from [`Xtr126/wlroots-android-bridge`](https://github.com/Xtr126/wlroots-android-bridge) (GPL v3).
+- The Android companion bridge (`android-bridge/` / `bridge-native/`) is derived from [`Xtr126/wlroots-android-bridge`](https://github.com/Xtr126/wlroots-android-bridge) (GPL v3); see also [`Xtr126/labwc-android`](https://github.com/Xtr126/labwc-android) for the companion `labwc` Android surface bridge integration.
+- CI and local builds consume Termux/Bionic ports of `Hyprland`, `aquamarine`, `hyprutils`, `hyprtoolkit`, `hyprtoolkit-lua`, `hyprwayland-scanner`, and `re2` from [`xlients112/hyprland-termux`](https://github.com/xlients112/hyprland-termux).
 - Patches target [`Hyprland`](https://github.com/hyprwm/Hyprland) (BSD 3-Clause, Copyright (c) 2022-2026, vaxerski) and [`aquamarine`](https://github.com/hyprwm/aquamarine) (BSD 3-Clause, Copyright (c) 2024, Hypr Development).
